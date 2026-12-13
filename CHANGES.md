@@ -46,3 +46,9 @@ Filesystem      Size  Used Avail Use% Mounted on
 - Verified `arecord -l`, `aplay -l`, `v4l2-ctl --list-devices`, and `sounddevice` device names.
 - Verified `320x240` C270 camera capture (`CAM_CAPTURE_OK=True`), 3.5mm speaker chime (`SPEAKER_CHIME_OK`), and 4s C270 mic record-and-playback (`rms=0.0895`); owner confirmed clear audio.
 - Added `config.yaml` referencing all hardware by name.
+
+## 2026-12-13 — Phase 5: Voice
+
+- Added canonical `script.yaml` (15 lines + 6 questions = 27 voice clips, plus `yes`/`no` Bangla intents).
+- Added resumable hash-manifest `generate_voice.py` (`bn-BD-NabanitaNeural`, tuned to `RATE="-6%"`, `PITCH="+0Hz"` -> 22.05kHz mono WAV via `ffmpeg`) and generated 4 NumPy SFX (`pop.wav`, `correct.wav`, `miss.wav`, `cheer.wav`).
+- Owner reviewed all 27 clips and approved `-6%` speaking rate.

@@ -67,3 +67,10 @@ Filesystem      Size  Used Avail Use% Mounted on
   - Google STT `bn-BD` (online): **14/20** | avg `2.13s` | max `7.02s`
 - Built `intents.py` (NFC normalization, whole-word matching, `no` before `yes`, phonetic/digit variants), `keypad.py` (optional USB keypad via `evdev`, never reads touch), `audio.py` (100 Hz high-pass, Silero VAD + pre-roll, Zipformer primary with optional 3s-timeout online fallback, playback mute + 400 ms echo tail + reset), and `tests/test_intents.py`.
 - Verified `tests/test_intents.py` (3/3 PASS) and 20-round echo test (0 self-echo of Piku's own words).
+
+## 2026-12-13 — Phase 8: Full Conversation
+
+- Removed online STT fallback from `audio.py` (100% pure offline Zipformer).
+- Recorded 20 NEW multi-speaker + crowd-noise clips (`~/piku_bench_wavs_v2/`) and evaluated unchanged `intents.py`: 14/20 overall (7/7 on core control words), `0.69s` avg, `0` wrong answer mappings.
+- Built `vision.py` (OpenCV YuNet face detection at `320x240 @ 5 fps`, device lookup by `"C270"`, gaze tracking, frames never saved), `main.py` (full quiz state machine `IDLE -> GREET -> INTRO -> ASK_QUIZ -> 3x(QUESTION -> LISTEN -> REVEAL) -> SCORE -> BYE -> IDLE`, 24 fps UI, 6s silence repeat/exit, 30s cooldown, staff keypad support), and `tests/test_state_machine.py` (9/9 unit tests PASS).
+- Live multi-round verification: completed full 3-question voice rounds (`score 3/3`, `score 2/3`, `score 3/3`) and verified polite decline (`না এখন আমি আর খেলবো না` -> `BYE`); added observed colloquial `"yes"` words (`ওকে`, `আচ্ছা`, `চলো`, `খেলি`, `ঠিক`) and `"তুই"`->`"দুই"` phonetic mapping.

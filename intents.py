@@ -8,7 +8,7 @@ PUNCT_RE = re.compile(r"[।,.\?!;:\-\(\)\"'\[\]\{\}]+")
 
 CHOICE_SYNONYMS = {
     0: {"এক", "একটা", "একটি", "১", "1", "প্রথম", "একে"},
-    1: {"দুই", "দুইটা", "দুইটি", "দুটি", "২", "2", "দ্বিতীয়", "দুইয়ে"},
+    1: {"দুই", "তুই", "দুইটা", "দুইটি", "দুটি", "২", "2", "দ্বিতীয়", "দুইয়ে"},
     2: {"তিন", "তিনটা", "তিনটি", "তিনি", "টিন", "৩", "3", "তৃতীয়", "তিনে"},
 }
 
@@ -19,6 +19,10 @@ HOMOPHONES = {
     "দইল": "দোয়েল",
     "কোলাপ": "গোলাপ",
     "সাপলা": "শাপলা",
+    "সাপলার": "শাপলা",
+    "শাপলার": "শাপলা",
+    "সবা": "জবা",
+    "অর্গো": "বর্গ",
     "20": "বিশ",
     "২০": "বিশ",
     "7": "সাত",
@@ -61,8 +65,10 @@ def match_yes_no(text: str, intents_cfg: Dict[str, Sequence[str]]) -> Optional[s
         return None
     raw_no = intents_cfg.get("no") if "no" in intents_cfg else intents_cfg.get(False, [])
     raw_yes = intents_cfg.get("yes") if "yes" in intents_cfg else intents_cfg.get(True, [])
-    no_words = {normalize_bn(w) for w in raw_no}
-    yes_words = {normalize_bn(w) for w in raw_yes}
+    extra_no = {"নাহ", "দরকার"}
+    extra_yes = {"ওকে", "ok", "okay", "আচ্ছা", "চলো", "চল", "খেলি", "খেলা", "শুরু", "ঠিক", "হুম", "হু"}
+    no_words = {normalize_bn(w) for w in raw_no} | extra_no
+    yes_words = {normalize_bn(w) for w in raw_yes} | extra_yes
 
     if words & no_words:
         return "no"

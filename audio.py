@@ -1,15 +1,13 @@
 """
-Offline Bangla audio engine for Piku Apa:
+Pure offline Bangla audio engine for Piku Apa:
 - Device lookup by name (C270 mic, default/Headphones speaker)
 - 100 Hz Butterworth high-pass filter
-- Silero VAD + 0.3s pre-roll buffer
-- Primary STT: sherpa-onnx streaming Zipformer (16/20 raw -> 19/20 tuned, 0.75s avg, 100% offline)
-- Optional online Google bn-BD with strict 3.0s timeout + automatic offline Zipformer fallback
+- Silero VAD + 0.32s pre-roll buffer
+- Offline STT only: sherpa-onnx streaming Zipformer (no online fallback)
 - Strict no-self-echo: mutes mic during all playback + 400ms after, clears buffer, resets recognizer
 """
 
 import collections
-import concurrent.futures
 import logging
 import queue
 import threading
@@ -47,13 +45,11 @@ class AudioEngine:
         self.post_mute_sec = float(acfg.get("post_playback_mute_ms", 400)) / 1000.0
         self.highpass_hz = float(acfg.get("highpass_hz", 100))
         self.vad_threshold = float(acfg.get("vad_threshold", 0.50))
-        self.stt_mode = acfg.get("stt_mode", "offline")  # "offline" (winner) or "online_with_fallback"
-        self.online_timeout_sec = float(acfg.get("online_timeout_sec", 3.0))
 
         self.mic_idx = find_input_device_by_name(self.mic_name)
         mic_info = sd.query_devices(self.mic_idx)
         self.mic_sr = int(mic_info["default_samplerate"])
-        log.info("Audio mic: [%d] %s @ %dHz (stt_mode=%s)", self.mic_idx, mic_info["name"], self.mic_sr, self.stt_mode)
+        log.info("Audio mic: [%d] %s @ %dHz (offline Zipformer only)", self.mic_idx, mic_info["name"], self.mic_sr)
 
         self._hp_sos = butter(4, self.highpass_hz / (self.asr_sr / 2.0), btype="high", output="sos")
         self._hp_zi = sosfilt_zi(self._hp_sos) * 0.0
@@ -172,11 +168,13 @@ class AudioEngine:
         if self.mic_sr == 48000 and self.asr_sr == 16000:
             x = resample_poly(chunk, 1, 3).astype(np.float32)
         else:
-            x = chunk
+            from math import gcd
+            g = gcd(self.asr_sr, self.mic_sr)
+            x = resample_poly(chunk, self.asr_sr // g, self.mic_sr // g).astype(np.float32) if self.mic_sr != self.asr_sr else chunk
         y, self._hp_zi = sosfilt(self._hp_sos, x, zi=self._hp_zi)
         return y.astype(np.float32)
 
-    def _decode_zipformer(self, samples: np.ndarray) -> str:
+    def decode_samples(self, samples: np.ndarray) -> str:
         lead = np.zeros(int(0.25 * self.asr_sr), dtype=np.float32)
         tail = np.zeros(int(0.85 * self.asr_sr), dtype=np.float32)
         st = self.recognizer.create_stream()
@@ -185,23 +183,6 @@ class AudioEngine:
         while self.recognizer.is_ready(st):
             self.recognizer.decode_stream(st)
         return self.recognizer.get_result(st).strip()
-
-    def _decode_online_with_fallback(self, samples: np.ndarray) -> str:
-        if self.stt_mode != "online_with_fallback":
-            return self._decode_zipformer(samples)
-        try:
-            import speech_recognition as sr_lib
-            pcm16 = (np.clip(samples, -1.0, 1.0) * 32767.0).astype(np.int16).tobytes()
-            audio_data = sr_lib.AudioData(pcm16, self.asr_sr, 2)
-            rec = sr_lib.Recognizer()
-            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as ex:
-                fut = ex.submit(rec.recognize_google, audio_data, language="bn-BD")
-                txt = fut.result(timeout=self.online_timeout_sec).strip()
-                if txt:
-                    return txt
-        except Exception as e:
-            log.info("Online STT unavailable/slow (%s), using offline Zipformer fallback", type(e).__name__)
-        return self._decode_zipformer(samples)
 
     def listen_utterance(
         self,
@@ -213,7 +194,7 @@ class AudioEngine:
         deadline = time.monotonic() + timeout_sec
         speech_started = False
         vad_buf = np.zeros(0, dtype=np.float32)
-        pre_roll: collections.deque[np.ndarray] = collections.deque(maxlen=10)  # ~320ms pre-roll
+        pre_roll: collections.deque[np.ndarray] = collections.deque(maxlen=10)
         captured: list[np.ndarray] = []
         win = 512
 
@@ -258,14 +239,14 @@ class AudioEngine:
                     samples = np.asarray(seg.samples, dtype=np.float32)
                     if captured:
                         samples = np.concatenate(captured)
-                    text = self._decode_online_with_fallback(samples)
+                    text = self.decode_samples(samples)
                     captured = []
                     speech_started = False
                     if len(text) >= 2:
                         return ("voice", text, None)
 
         if speech_started and captured:
-            text = self._decode_online_with_fallback(np.concatenate(captured))
+            text = self.decode_samples(np.concatenate(captured))
             if len(text) >= 2:
                 return ("voice", text, None)
 

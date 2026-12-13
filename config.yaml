@@ -22,7 +22,7 @@ vision:
   width: 320
   height: 240
   fps: 5
-  near_face_min_width: 75
+  near_face_min_width: 48
   near_hold_sec: 1.0
 
 conversation:

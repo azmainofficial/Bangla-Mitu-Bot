@@ -39,3 +39,10 @@ Filesystem      Size  Used Avail Use% Mounted on
 - Rebooted and verified `ili9486` DRM driver (`fb0: ili9486drmfb`, `320x480 @ 32bpp`, stride `1280`).
 - Rendered direct `/dev/fb0` 480x320 test image rotated via `PIL.Image.Transpose.ROTATE_90` (BGRA8888); owner confirmed upright orientation, true RGB/Cyan colors, and crisp Bangla conjuncts (`পিকু আপা - ক্রিয়েটিভ`).
 - Note: Touch panel is broken and disabled per updated `plan.md` (voice-first + optional staff keypad).
+
+## 2026-12-13 — Phase 4: Audio and Camera
+
+- Updated `/etc/asound.conf` (backed up to `/etc/asound.conf.bak-20261213`) to route playback to `Headphones` (3.5mm jack) and capture to `WEBCAM` (Logitech C270) by card name.
+- Verified `arecord -l`, `aplay -l`, `v4l2-ctl --list-devices`, and `sounddevice` device names.
+- Verified `320x240` C270 camera capture (`CAM_CAPTURE_OK=True`), 3.5mm speaker chime (`SPEAKER_CHIME_OK`), and 4s C270 mic record-and-playback (`rms=0.0895`); owner confirmed clear audio.
+- Added `config.yaml` referencing all hardware by name.

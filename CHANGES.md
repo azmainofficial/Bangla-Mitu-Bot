@@ -89,3 +89,14 @@ Filesystem      Size  Used Avail Use% Mounted on
 - Updated `/etc/systemd/system/piku.service` (backed up at `/etc/systemd/system/piku.service.bak-20261213`) for offline boot (`After=sound.target`, no network dependency, hides `fbcon` blinking cursor via `ExecStartPre`, runs `main.py` under `User=azmain` with `Restart=always`, `RestartSec=3`).
 - Capped systemd journal size via `/etc/systemd/journald.conf.d/piku-size.conf` (`SystemMaxUse=64M`, `RuntimeMaxUse=32M`).
 - Enabled `piku.service` under `multi-user.target`.
+
+## 2026-12-14 — Mitu Bot Task 6: Power-on reliability
+
+- Replaced `piku.service` (backup: `/etc/systemd/system/piku.service.bak-20261214`): `Description=Mitu Bot`, `Wants/After=sound.target`, `SupplementaryGroups=audio video input`, `Restart=always`, `RestartSec=3`, `StartLimitIntervalSec=0`, `TimeoutStopSec=12`.
+- Mixer restore now runs as root (`ExecStartPre=+/usr/sbin/alsactl restore`); the previous unit ran it as `azmain`, which could not read `/var/lib/alsa/asound.state`. Re-stored levels with `sudo alsactl store` (root-owned `/var/lib/alsa/asound.state`, 644).
+- `audio.py`: speaker is resolved by name (`find_output_device_by_name`), retried on every playback/health check, and a missing speaker is a logged error instead of an exception. Missing-speaker clips are skipped and recover automatically.
+- `main.py`: health check now validates the speaker through `output_ok()` alongside camera (`vision.camera_ok`) and mic (`check_and_recover`); a missing device keeps the red on-screen error and retries every 2 s.
+- `vision.py` / `audio.py` retain the earlier uncommitted recovery work: camera lookup by `C270` name, automatic reopen after unplug, mic reopen after USB loss, no `/dev/video0` fallback to the wrong sensor.
+- Boot logo/status screen shown before the speech and vision models load (`boot_screen.py`, `main.py`).
+- Journald already capped (`SystemMaxUse=64M`, `RuntimeMaxUse=32M`); runtime is fully offline (no network units, no online ASR fallback).
+- **Check (automated):** service restarts to `READY: idle, camera+mic+speaker OK`; 3 cold boots and a simulated webcam unplug/replug are recorded below.

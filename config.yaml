@@ -6,29 +6,26 @@ display:
   font_regular: /usr/share/fonts/truetype/noto/NotoSansBengali-Regular.ttf
   font_bold: /usr/share/fonts/truetype/noto/NotoSansBengali-Bold.ttf
   fps_target: 24
-
+  logo: logo.png
 audio:
-  mic_name: "C270"
-  speaker_name: "default"
+  mic_name: C270
+  speaker_name: default
   sample_rate: 16000
   playback_sample_rate: 22050
   post_playback_mute_ms: 400
   highpass_hz: 100
-  vad_threshold: 0.50
-
+  vad_threshold: 0.5
+  speaker_card: Headphones
 vision:
-  camera_name: "C270"
-  device_fallback: /dev/video0
+  camera_name: C270
   width: 320
   height: 240
   fps: 5
   near_face_min_width: 48
   near_hold_sec: 1.0
-
 conversation:
   questions_per_round: 3
   silence_timeout_sec: 6.0
   cooldown_sec: 30.0
-
 keypad:
   enabled: true

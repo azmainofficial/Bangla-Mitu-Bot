@@ -1,0 +1,21 @@
+[Unit]
+Description=Mitu Bot - offline Bangla quiz robot (Creative Juniors)
+After=sound.target
+Wants=sound.target
+StartLimitIntervalSec=0
+
+[Service]
+User=azmain
+SupplementaryGroups=audio video input
+WorkingDirectory=/home/azmain/piku
+Environment=PYTHONUNBUFFERED=1
+Environment=HOME=/home/azmain
+ExecStartPre=+/usr/sbin/alsactl restore
+ExecStartPre=+/bin/sh -c "echo 0 > /sys/class/graphics/fbcon/cursor_blink 2>/dev/null || true"
+ExecStart=/home/azmain/piku/venv/bin/python main.py
+Restart=always
+RestartSec=3
+TimeoutStopSec=12
+
+[Install]
+WantedBy=multi-user.target

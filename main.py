@@ -20,6 +20,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 import yaml
 
 from audio import AudioEngine
+from boot_screen import load_logo, render_status
 from face import EyeFace
 from fb import Framebuffer
 from intents import match_answer, match_yes_no
@@ -282,7 +283,7 @@ class PikuController:
 
 
 class PikuRuntime:
-    """Connects PikuController to real Framebuffer, EyeFace, QuizScreen, AudioEngine, VisionTracker, and StaffKeypad."""
+    """Hardware runtime: boot logo, device health checks with on-screen errors, UI loop, rounds."""
 
     def __init__(self) -> None:
         self.cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
@@ -290,23 +291,35 @@ class PikuRuntime:
 
         dcfg = self.cfg.get("display", {})
         self.fb = Framebuffer(dcfg.get("framebuffer", "/dev/fb0"), dcfg.get("rotation", "ROTATE_90"))
+        self.font_bold_path = dcfg.get("font_bold", "/usr/share/fonts/truetype/noto/NotoSansBengali-Bold.ttf")
+        self.logo_boot = load_logo(ROOT / dcfg.get("logo", "logo.png"), (220, 190))
+
+        # Show logo immediately while the speech and vision models load
+        t_boot = time.monotonic()
+        self._show_status("লোড হচ্ছে…", "Loading, please wait")
+        log.info("Boot screen shown")
+
         self.face = EyeFace()
         self.quiz_screen = QuizScreen(
             self.face,
             font_regular=dcfg.get("font_regular", "/usr/share/fonts/truetype/noto/NotoSansBengali-Regular.ttf"),
-            font_bold=dcfg.get("font_bold", "/usr/share/fonts/truetype/noto/NotoSansBengali-Bold.ttf"),
+            font_bold=self.font_bold_path,
         )
         self.fps_target = float(dcfg.get("fps_target", 24))
 
         self.audio = AudioEngine(self.cfg)
         self.vision = VisionTracker(self.cfg)
         self.keypad = StaffKeypad(enabled=bool(self.cfg.get("keypad", {}).get("enabled", True)))
+        log.info("Models loaded in %.1fs", time.monotonic() - t_boot)
 
         self._ui_lock = threading.Lock()
         self._active_q: Optional[Dict[str, Any]] = None
         self._chosen_idx: Optional[int] = None
         self._reveal = False
         self._reveal_t0 = 0.0
+        self._error_msg: Optional[Tuple[str, str]] = None
+        self._error_img = None
+        self._ready_chime_done = False
         self._stop = threading.Event()
 
         self.controller = PikuController(
@@ -319,6 +332,42 @@ class PikuRuntime:
             show_quiz_fn=self._set_quiz_view,
         )
 
+    # ---------- status / error screens ----------
+    def _status_img(self, title: str, sub: str, color=(0, 150, 200)):
+        return render_status(self.logo_boot, title, sub, color, self.font_bold_path)
+
+    def _show_status(self, title: str, sub: str, color=(0, 150, 200)) -> None:
+        self.fb.blit(self._status_img(title, sub, color), force_full=True)
+
+    def _set_error(self, msg: Optional[Tuple[str, str]]) -> None:
+        with self._ui_lock:
+            if msg == self._error_msg:
+                return
+            self._error_msg = msg
+            self._error_img = self._status_img(msg[0], msg[1], (200, 45, 55)) if msg else None
+        if msg:
+            log.warning("HARDWARE ERROR on screen: %s", msg[1])
+        else:
+            log.info("Hardware OK: camera, mic and speaker ready")
+
+    def _health_check(self) -> bool:
+        mic_ok = self.audio.check_and_recover()
+        cam_ok = self.vision.camera_ok
+        spk_ok = self.audio.output_ok()
+        bn, en = [], []
+        if not cam_ok:
+            bn.append("ক্যামেরা"); en.append("camera")
+        if not mic_ok:
+            bn.append("মাইক্রোফোন"); en.append("microphone")
+        if not spk_ok:
+            bn.append("স্পিকার"); en.append("speaker")
+        if bn:
+            self._set_error((" ও ".join(bn) + " পাওয়া যায়নি", "No " + ", ".join(en) + " - retrying..."))
+            return False
+        self._set_error(None)
+        return True
+
+    # ---------- callbacks used by the controller ----------
     def _set_quiz_view(self, q: Optional[Dict[str, Any]], chosen: Optional[int], reveal: bool) -> None:
         with self._ui_lock:
             self._active_q = q
@@ -341,8 +390,6 @@ class PikuRuntime:
             self.audio.play_wav(p)
 
     def _listen(self, timeout_sec: float):
-        # During GREET require recent face (within 6s); once visitor engaged in round,
-        # allow up to 25s so looking down at the 3.5" quiz screen never mutes the mic!
         max_age = 6.0 if self.controller.state == "GREET" else 25.0
         return self.audio.listen_utterance(
             timeout_sec=timeout_sec,
@@ -350,24 +397,25 @@ class PikuRuntime:
             keypad=self.keypad,
         )
 
+    # ---------- loops ----------
     def _render_loop(self) -> None:
         interval = 1.0 / max(10.0, self.fps_target)
         while not self._stop.is_set():
             t0 = time.monotonic()
             gx, gy = self.vision.get_gaze()
             self.face.set_gaze(gx, gy)
-
             with self._ui_lock:
                 q = self._active_q
                 chosen = self._chosen_idx
                 rev = self._reveal
                 rev_el = (t0 - self._reveal_t0) if rev else 0.0
-
+                err_img = self._error_img
             if q is not None:
                 img = self.quiz_screen.render_question(q, chosen_idx=chosen, reveal=rev, reveal_elapsed=rev_el, now=t0)
+            elif err_img is not None:
+                img = err_img
             else:
                 img = self.face.render(now=t0)
-
             self.fb.blit(img)
             dt = time.monotonic() - t0
             if dt < interval:
@@ -376,30 +424,41 @@ class PikuRuntime:
     def run_forever(self, max_rounds: Optional[int] = None) -> List[Dict[str, Any]]:
         self.keypad.start()
         self.vision.start()
-        self.audio.start_mic()
         ui_thread = threading.Thread(target=self._render_loop, name="PikuUI", daemon=True)
         ui_thread.start()
 
         near_hold = float(self.cfg.get("vision", {}).get("near_hold_sec", 1.0))
         cooldown_sec = float(self.cfg.get("conversation", {}).get("cooldown_sec", 30.0))
         cooldown_until = 0.0
+        last_health = 0.0
         results: List[Dict[str, Any]] = []
 
-        log.info("Piku Apa is IDLE and watching for visitors (near_hold=%.1fs)...", near_hold)
+        # Give the camera a moment to open before the first health check
+        t_wait = time.monotonic() + 4.0
+        while not self.vision.camera_ok and time.monotonic() < t_wait:
+            time.sleep(0.2)
+
+        log.info("Entering IDLE loop (near_hold=%.1fs)", near_hold)
         try:
             while not self._stop.is_set():
                 if max_rounds is not None and len(results) >= max_rounds:
                     break
-
                 now = time.monotonic()
-                kp = self.keypad.poll()
-                force_start = (kp is not None and kp[0] in ("yes", "answer"))
+                if now - last_health >= 2.0:
+                    healthy = self._health_check()
+                    last_health = now
+                    if healthy and not self._ready_chime_done:
+                        self._ready_chime_done = True
+                        self._play_sfx("pop")
+                        log.info("READY: idle, camera+mic+speaker OK (ready chime played)")
+                if self._error_msg is not None:
+                    time.sleep(0.2)
+                    continue
 
+                kp = self.keypad.poll()
+                force_start = kp is not None and kp[0] in ("yes", "answer")
                 if not force_start:
-                    if now < cooldown_until:
-                        time.sleep(0.1)
-                        continue
-                    if self.vision.near_duration() < near_hold:
+                    if now < cooldown_until or self.vision.near_duration() < near_hold:
                         time.sleep(0.1)
                         continue
 
@@ -408,10 +467,8 @@ class PikuRuntime:
                 res = self.controller.run_single_round()
                 results.append(res)
                 log.info("Round %d finished: %s", len(results), res)
-
                 self.vision.reset_near()
-                if max_rounds is None or len(results) < max_rounds:
-                    cooldown_until = time.monotonic() + (2.0 if max_rounds is not None else cooldown_sec)
+                cooldown_until = time.monotonic() + (2.0 if max_rounds is not None else cooldown_sec)
         finally:
             self._stop.set()
             ui_thread.join(timeout=1.5)

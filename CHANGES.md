@@ -83,3 +83,9 @@ Filesystem      Size  Used Avail Use% Mounted on
   - Group 3: Backed up `/etc/netplan/50-cloud-init.yaml` to `~/backups/20261213/50-cloud-init.yaml.bak-20261213` and created `/etc/cloud/cloud-init.disabled`.
 - **BEFORE:** `Startup finished in 7.181s (kernel) + 19.527s (userspace) = 26.709s` | RAM used: `459Mi`
 - **AFTER:** `Startup finished in 7.141s (kernel) + 11.267s (userspace) = 18.409s ` | RAM used: `400Mi`
+
+## 2026-12-14 — Phase 10: Production
+
+- Updated `/etc/systemd/system/piku.service` (backed up at `/etc/systemd/system/piku.service.bak-20261213`) for offline boot (`After=sound.target`, no network dependency, hides `fbcon` blinking cursor via `ExecStartPre`, runs `main.py` under `User=azmain` with `Restart=always`, `RestartSec=3`).
+- Capped systemd journal size via `/etc/systemd/journald.conf.d/piku-size.conf` (`SystemMaxUse=64M`, `RuntimeMaxUse=32M`).
+- Enabled `piku.service` under `multi-user.target`.

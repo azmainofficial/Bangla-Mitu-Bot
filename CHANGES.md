@@ -52,3 +52,8 @@ Filesystem      Size  Used Avail Use% Mounted on
 - Added canonical `script.yaml` (15 lines + 6 questions = 27 voice clips, plus `yes`/`no` Bangla intents).
 - Added resumable hash-manifest `generate_voice.py` (`bn-BD-NabanitaNeural`, tuned to `RATE="-6%"`, `PITCH="+0Hz"` -> 22.05kHz mono WAV via `ffmpeg`) and generated 4 NumPy SFX (`pop.wav`, `correct.wav`, `miss.wav`, `cheer.wav`).
 - Owner reviewed all 27 clips and approved `-6%` speaking rate.
+
+## 2026-12-13 — Phase 6: Eyes and Quiz Screens
+
+- Built `fb.py` (fast `mmap` `/dev/fb0` dirty-rect blitter with `ROTATE_90`), `face.py` (all 8 cyan cartoon eye states on white background with 200ms easing, gaze tracking, loudness bounce, star eyes + confetti, pulsing listening ring), `quiz_screen.py` (80px top eye strip, Bangla word-wrapping, 3 numbered answer cards, polygon side-trace, apple counting highlight, picture pop-in overshoot), and `generate_images.py` (`tiger.png`, `shapla.png`, `doel.png`, 300x200 PNGs + `assets/CREDITS.md`).
+- Verified unthrottled 110.1 FPS and paced 25.0 FPS across all 8 states on `/dev/fb0` (exceeding >= 20 FPS check); owner approved white-background look.

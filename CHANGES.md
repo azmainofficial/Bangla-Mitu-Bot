@@ -110,3 +110,14 @@ Filesystem      Size  Used Avail Use% Mounted on
 - Added the TTS-only pronunciation fix `আমি মিতু বট` → `আমি হচ্ছি মিতু বট` in `generate_voice.py`. The displayed script still says **মিতু বট**, but the Bangla ASR previously heard the synthesized phrase as **মৃত বট** (“dead bot”). After the fix, ASR hears all three clips as **… আমি হচ্ছি মিতু বট …**; the runtime matching text is unchanged.
 - Kept the `~/piku` folder and `piku.service` unit name for upgrade safety (the unit description is already `Mitu Bot`); renaming them would require changing the pinned venv paths and service wiring. No spoken or on-screen text uses the old name.
 - **Check:** runtime grep is clean apart from historical CHANGES entries and ignored `.bak-*` backups; service restart logs show `[MITU] ... READY`.
+
+## 2026-12-14 — Mitu Bot Task 2: merged script, voice, pictures
+
+- Replaced `script.yaml` with the owner's new 42-question script: 57 line variants + 42 questions × (question + reveal) = **141 voice clips**. All existing question IDs (`tiger`, `shapla`, `doel`, `triangle`, `square`, `apples`) are retained.
+- Regenerated all new/changed voice clips with `generate_voice.py` (12 retries per clip on rate limits): 140 generated, 1 unchanged, **141/141 valid 22050 Hz mono WAVs**. The generator now validates the expected count instead of the old hardcoded 27.
+- The TTS-only name fix is still applied across all variants, so lines containing **“আমি মিতু বট”** are spoken as **“আমি হচ্ছি মিতু বট”** while the displayed text remains **মিতু বট**. ASR spot-check passed for `greet_0`, `greet_2`, `intro`, `attract_1`.
+- Runtime resolves list variants for every line key (`attract`, `greet`, `ask_quiz`, `countdown`, `correct`, `wrong`, `streak`, `repeat`, `score_*`, `again`, `bye`), not just greet/correct/wrong.
+- Added 10 new original cartoon pictures (`ilish`, `jackfruit`, `mango`, `beach`, `forest`, `jupiter`, `mars`, `spider`, `whale`, `rainbow`); all 13 pictures are 300×200 PNG and credited CC0 in `assets/CREDITS.md`.
+- `quiz_screen.py`: count drawings now support both `apple` and `star`; a missing/unreadable picture no longer aborts the reveal — it shows a large **“সঠিক উত্তর”** card with the answer text.
+- `intents.py`: option words are normalized with the same homophone table as speech, so spoken **“সাত”** matches the option **“সাতটি”** without weakening whole-word matching.
+- **Check:** `verify_task2.py` → `TASK2_VERIFY_OK` (141 clips, 42 questions, 13 pictures, 6 drawings); star and missing-picture renders saved; 10/10 unit tests pass; service restarted to `[MITU] ... READY`.

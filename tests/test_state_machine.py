@@ -63,8 +63,20 @@ class TestPhase8StateMachine(unittest.TestCase):
         self.assertTrue(res["accepted_quiz"])
         self.assertEqual(res["questions_asked"], 3)
         self.assertEqual(ctrl.state, "IDLE")
-        self.assertEqual(clips[-1], "bye")
+        self.assertTrue(clips[-1].startswith("bye"))
         self.assertTrue(any(c.startswith("score_") for c in clips))
+
+    def test_every_runtime_line_key_resolves_to_a_variant(self):
+        ctrl, _, _, _ = self._make_controller([])
+        keys = [
+            "attract", "greet", "intro", "ask_quiz", "countdown",
+            "correct", "wrong", "streak", "repeat", "score_0", "score_1",
+            "score_2", "score_3", "again", "bye",
+        ]
+        for key in keys:
+            clip = ctrl._pick_variant(key)
+            self.assertRegex(clip, rf"^{key}(_[0-9]+)?$")
+            self.assertIn(key, ctrl.script["lines"])
 
     def test_keypad_only_full_round(self):
         inputs = [
@@ -78,7 +90,7 @@ class TestPhase8StateMachine(unittest.TestCase):
         res = ctrl.run_single_round()
         self.assertTrue(res["completed"])
         self.assertEqual(res["questions_asked"], 3)
-        self.assertEqual(clips[-1], "bye")
+        self.assertTrue(clips[-1].startswith("bye"))
 
     def test_decline_quiz_goes_politely_to_bye(self):
         inputs = [
@@ -89,7 +101,7 @@ class TestPhase8StateMachine(unittest.TestCase):
         res = ctrl.run_single_round()
         self.assertFalse(res["completed"])
         self.assertEqual(res["exit_reason"], "declined_quiz")
-        self.assertEqual(clips[-1], "bye")
+        self.assertTrue(clips[-1].startswith("bye"))
         self.assertEqual(ctrl.state, "IDLE")
 
     def test_silence_repeats_once_then_ends_politely(self):
@@ -103,8 +115,8 @@ class TestPhase8StateMachine(unittest.TestCase):
         res = ctrl.run_single_round()
         self.assertFalse(res["completed"])
         self.assertIn("question_silence_2x", res["exit_reason"])
-        self.assertIn("repeat", clips)
-        self.assertEqual(clips[-1], "bye")
+        self.assertTrue(any(c.startswith("repeat") for c in clips))
+        self.assertTrue(clips[-1].startswith("bye"))
 
     def test_keypad_zero_resets_immediately_to_idle(self):
         inputs = [

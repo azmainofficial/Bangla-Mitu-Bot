@@ -48,7 +48,10 @@ class QuizScreen:
         p = IMAGES_DIR / filename
         if not p.exists():
             return None
-        im = Image.open(p).convert("RGB")
+        try:
+            im = Image.open(p).convert("RGB")
+        except Exception:
+            return None
         self._img_cache[filename] = im
         return im
 
@@ -87,6 +90,19 @@ class QuizScreen:
         d.ellipse([cx - r + 4, cy - r + 5, cx - r + 10, cy - r + 11], fill=(255, 175, 175))
         if num_label:
             d.text((cx - 5, cy - 10), num_label, fill=WHITE, font=self.font_small)
+
+    def _draw_star(self, d: ImageDraw.ImageDraw, cx: int, cy: int, r: int = 16, highlight: bool = False, num_label: str = "") -> None:
+        if highlight:
+            d.ellipse([cx - r - 5, cy - r - 5, cx + r + 5, cy + r + 5], outline=(255, 150, 0), width=3)
+        pts: List[Tuple[float, float]] = []
+        for i in range(10):
+            ang = math.radians(-90 + i * 36)
+            rr = r if i % 2 == 0 else r * 0.45
+            pts.append((cx + rr * math.cos(ang), cy + rr * math.sin(ang)))
+        d.polygon(pts, fill=(255, 205, 45), outline=(190, 120, 0), width=2)
+        d.ellipse([cx - 5, cy - 10, cx - 1, cy - 6], fill=(255, 245, 170))
+        if num_label:
+            d.text((cx - 5, cy - 8), num_label, fill=TEXT_DARK, font=self.font_small)
 
     def _draw_shape_panel(
         self,
@@ -134,11 +150,31 @@ class QuizScreen:
                 ax = x0 + 12 + int((i + 0.5) * w_inner / max(1, bot_n))
                 positions.append((ax, y0 + 102))
 
+            shape = str(draw_spec.get("shape", "apple")).lower()
+            render_item = self._draw_star if shape == "star" else self._draw_apple
             highlighted = int(reveal_progress * n) + 1 if reveal_progress >= 0.0 else 0
             for idx, (ax, ay) in enumerate(positions):
                 is_hi = idx < highlighted
                 lbl = BANGLA_DIGITS[idx] if is_hi else ""
-                self._draw_apple(d, ax, ay, r=15, highlight=is_hi, num_label=lbl)
+                render_item(d, ax, ay, r=15, highlight=is_hi, num_label=lbl)
+
+    def _draw_answer_fallback(self, d: ImageDraw.ImageDraw, question: Dict[str, Any], correct_idx: int) -> None:
+        """Shown when a picture file is missing or unreadable: never crash, show the answer."""
+        options = question.get("options", [])
+        answer = str(options[correct_idx]) if 0 <= correct_idx < len(options) else ""
+        x0, y0, x1, y1 = 40, 100, 440, 292
+        d.rounded_rectangle([x0, y0, x1, y1], radius=18, fill=(240, 249, 255), outline=GREEN_BG, width=4)
+        d.text((x0 + 20, y0 + 14), "সঠিক উত্তর", fill=(0, 135, 70), font=self.font_small)
+        if answer:
+            lines = self._wrap_text(d, answer, self.font_q, x1 - x0 - 40)
+            total_h = len(lines[:3]) * 30
+            y = y0 + 50 + max(0, (y1 - y0 - 70 - total_h) // 2)
+            for line in lines[:3]:
+                bbox = d.textbbox((0, 0), line, font=self.font_q)
+                d.text(((self.WIDTH - (bbox[2] - bbox[0])) // 2, y), line, fill=TEXT_DARK, font=self.font_q)
+                y += 30
+        else:
+            d.text((x0 + 20, y0 + 56), question.get("q", ""), fill=TEXT_DARK, font=self.font_q)
 
     def render_question(
         self,
@@ -230,5 +266,7 @@ class QuizScreen:
                 # Dark backdrop + glowing frame
                 d.rounded_rectangle([px - 6, py - 6, px + pw + 6, py + ph + 6], radius=14, fill=BG, outline=GREEN_BG, width=4)
                 img.paste(resized, (px, py))
+            else:
+                self._draw_answer_fallback(d, question, correct_idx)
 
         return img

@@ -183,10 +183,18 @@ def main() -> None:
     for clip_id, text in clips:
         synthesize_clip(clip_id, text, AUDIO_DIR / f"{clip_id}.wav", manifest, force=force)
 
+    expected = len(clips)
+    missing = [
+        cid for cid, _ in clips
+        if not (AUDIO_DIR / f"{cid}.wav").exists()
+        or (AUDIO_DIR / f"{cid}.wav").stat().st_size < 4000
+    ]
+    if missing:
+        raise SystemExit(f"Missing/empty voice clips: {missing}")
     wav_count = len(list(AUDIO_DIR.glob("*.wav")))
-    print(f"TOTAL_VOICE_WAVS={wav_count}", flush=True)
-    assert wav_count == 27, f"Expected 27 WAV files, got {wav_count}"
-    print("ALL_27_VOICE_AND_4_SFX_DONE", flush=True)
+    print(f"TOTAL_VOICE_WAVS={wav_count} EXPECTED={expected}", flush=True)
+    assert wav_count == expected, f"Expected {expected} WAV files, got {wav_count}"
+    print(f"ALL_{expected}_VOICE_AND_4_SFX_DONE", flush=True)
 
 
 if __name__ == "__main__":

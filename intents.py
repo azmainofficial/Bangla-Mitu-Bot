@@ -91,7 +91,9 @@ def match_answer(text: str, options: Sequence[str]) -> Optional[int]:
             continue
         if opt_norm == norm:
             return idx
-        opt_words = set(opt_norm.split())
+        # Normalize option words too, so spoken "সাত" matches the option "সাতটি"
+        # (HOMOPHONES already maps those classifier forms).
+        opt_words = set(tokenize(opt))
         # Match if all words of option appear, or any distinctive word (>=3 chars) matches whole-word
         if opt_words and opt_words.issubset(words):
             return idx

@@ -151,12 +151,12 @@ class MituController:
             # 2. INTRO
             self.state = "INTRO"
             self.set_eye("speaking")
-            self.play_clip("intro")
+            self.play_clip(self._pick_variant("intro"))
 
             # 3. ASK_QUIZ -> yes / no / silence (repeat once, twice -> BYE)
             self.state = "ASK_QUIZ"
             self.set_eye("speaking")
-            self.play_clip("ask_quiz")
+            self.play_clip(self._pick_variant("ask_quiz"))
 
             decision: Optional[str] = None
             for attempt in range(2):
@@ -181,7 +181,7 @@ class MituController:
                 if attempt == 0:
                     log.info("ASK_QUIZ unclear/silence -> repeating ask_quiz once")
                     self.set_eye("speaking")
-                    self.play_clip("ask_quiz")
+                    self.play_clip(self._pick_variant("ask_quiz"))
 
             if decision != "yes":
                 summary["exit_reason"] = "declined_quiz" if decision == "no" else "ask_quiz_silence_2x"
@@ -220,7 +220,7 @@ class MituController:
                     if attempt == 0:
                         log.info("Q:%s silence/unmatched -> playing repeat once", qid)
                         self.set_eye("speaking")
-                        self.play_clip("repeat")
+                        self.play_clip(self._pick_variant("repeat"))
 
                 if chosen is None:
                     summary["exit_reason"] = f"question_silence_2x:{qid}"
@@ -258,7 +258,7 @@ class MituController:
             self.set_eye("correct" if score >= 2 else "greeting")
             if score >= 1:
                 self.play_sfx("cheer")
-            self.play_clip(f"score_{min(3, max(0, score))}")
+            self.play_clip(self._pick_variant(f"score_{min(3, max(0, score))}"))
 
             # 6. BYE -> IDLE
             summary["completed"] = True
@@ -277,7 +277,7 @@ class MituController:
         self.state = "BYE"
         self.show_quiz(None, None, False)
         self.set_eye("bye")
-        self.play_clip("bye")
+        self.play_clip(self._pick_variant("bye"))
         self.state = "IDLE"
         self.set_eye("idle")
 

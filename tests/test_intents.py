@@ -35,11 +35,11 @@ class TestIntents(unittest.TestCase):
         self.assertEqual(match_answer("তিন", q_tiger["options"]), 2)
 
         q_tri = self.questions["triangle"]
-        self.assertEqual(match_answer("ত্রিভুজ", q_tri["options"]), 2)
+        self.assertEqual(match_answer("ত্রিভুজ", q_tri["options"]), q_tri["options"].index("ত্রিভুজ"))
         self.assertEqual(match_answer("তিন", q_tri["options"]), 2)
 
         q_app = self.questions["apples"]
-        self.assertEqual(match_answer("সাত", q_app["options"]), 1)
+        self.assertEqual(match_answer("সাত", q_app["options"]), q_app["options"].index("সাতটি"))
         self.assertEqual(match_answer("দুই", q_app["options"]), 1)
 
 

@@ -74,3 +74,12 @@ Filesystem      Size  Used Avail Use% Mounted on
 - Recorded 20 NEW multi-speaker + crowd-noise clips (`~/piku_bench_wavs_v2/`) and evaluated unchanged `intents.py`: 14/20 overall (7/7 on core control words), `0.69s` avg, `0` wrong answer mappings.
 - Built `vision.py` (OpenCV YuNet face detection at `320x240 @ 5 fps`, device lookup by `"C270"`, gaze tracking, frames never saved), `main.py` (full quiz state machine `IDLE -> GREET -> INTRO -> ASK_QUIZ -> 3x(QUESTION -> LISTEN -> REVEAL) -> SCORE -> BYE -> IDLE`, 24 fps UI, 6s silence repeat/exit, 30s cooldown, staff keypad support), and `tests/test_state_machine.py` (9/9 unit tests PASS).
 - Live multi-round verification: completed full 3-question voice rounds (`score 3/3`, `score 2/3`, `score 3/3`) and verified polite decline (`না এখন আমি আর খেলবো না` -> `BYE`); added observed colloquial `"yes"` words (`ওকে`, `আচ্ছা`, `চলো`, `খেলি`, `ঠিক`) and `"তুই"`->`"দুই"` phonetic mapping.
+
+## 2026-12-13 — Phase 9: Lightweight OS
+
+- Disabled in 3 safe groups with SSH verification after every reboot:
+  - Group 1: `snapd.service`, `snapd.socket`, `ModemManager.service`, `multipathd.service`, `multipathd.socket`, `unattended-upgrades.service`, `apt-daily.timer`, `apt-daily-upgrade.timer`, `motd-news.timer`.
+  - Group 2: Masked `systemd-networkd-wait-online.service`, set default target to `multi-user.target` (`lightdm` inactive).
+  - Group 3: Backed up `/etc/netplan/50-cloud-init.yaml` to `~/backups/20261213/50-cloud-init.yaml.bak-20261213` and created `/etc/cloud/cloud-init.disabled`.
+- **BEFORE:** `Startup finished in 7.181s (kernel) + 19.527s (userspace) = 26.709s` | RAM used: `459Mi`
+- **AFTER:** `Startup finished in 7.141s (kernel) + 11.267s (userspace) = 18.409s ` | RAM used: `400Mi`

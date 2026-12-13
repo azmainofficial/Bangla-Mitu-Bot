@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-Piku Apa — Production Offline Bangla Quiz Robot for Creative Juniors.
+Mitu Bot — Production Offline Bangla Quiz Robot for Creative Juniors.
 
 State machine:
-IDLE -> face near 1s -> GREET -> any reply -> INTRO -> ASK_QUIZ
-  -> yes -> 3 x (QUESTION -> LISTEN -> REVEAL) -> SCORE -> BYE -> IDLE
+IDLE -> face near 1s -> GREET -> INTRO -> ASK_QUIZ
+  -> yes -> 3 x (QUESTION -> LISTEN -> REVEAL) -> SCORE -> AGAIN -> BYE -> IDLE
   -> no or silence -> BYE -> IDLE
 """
 
@@ -30,10 +30,10 @@ from vision import VisionTracker
 
 logging.basicConfig(
     level=logging.INFO,
-    format="%(asctime)s [PIKU] %(levelname)s: %(message)s",
+    format="%(asctime)s [MITU] %(levelname)s: %(message)s",
     stream=sys.stdout,
 )
-log = logging.getLogger("piku.main")
+log = logging.getLogger("mitu.main")
 
 ROOT = Path(__file__).resolve().parent
 AUDIO_DIR = ROOT / "assets" / "audio"
@@ -60,7 +60,7 @@ class ResetToIdle(Exception):
     """Raised when staff presses keypad '0' to reset immediately to IDLE."""
 
 
-class PikuController:
+class MituController:
     """Testable conversation state machine separated from hardware loops via callbacks."""
 
     def __init__(
@@ -282,7 +282,7 @@ class PikuController:
         self.set_eye("idle")
 
 
-class PikuRuntime:
+class MituRuntime:
     """Hardware runtime: boot logo, device health checks with on-screen errors, UI loop, rounds."""
 
     def __init__(self) -> None:
@@ -322,7 +322,7 @@ class PikuRuntime:
         self._ready_chime_done = False
         self._stop = threading.Event()
 
-        self.controller = PikuController(
+        self.controller = MituController(
             script=self.script,
             cfg=self.cfg,
             play_clip_fn=self._play_clip,
@@ -424,7 +424,7 @@ class PikuRuntime:
     def run_forever(self, max_rounds: Optional[int] = None) -> List[Dict[str, Any]]:
         self.keypad.start()
         self.vision.start()
-        ui_thread = threading.Thread(target=self._render_loop, name="PikuUI", daemon=True)
+        ui_thread = threading.Thread(target=self._render_loop, name="MituUI", daemon=True)
         ui_thread.start()
 
         near_hold = float(self.cfg.get("vision", {}).get("near_hold_sec", 1.0))
@@ -480,10 +480,10 @@ class PikuRuntime:
 
 
 def main() -> None:
-    rt = PikuRuntime()
+    rt = MituRuntime()
 
     def _sig_handler(signum, frame):
-        log.info("Signal %d received -> stopping Piku Apa", signum)
+        log.info("Signal %d received -> stopping Mitu Bot", signum)
         rt._stop.set()
 
     signal.signal(signal.SIGINT, _sig_handler)

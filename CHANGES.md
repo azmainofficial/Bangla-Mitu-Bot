@@ -1,4 +1,6 @@
-# Piku Apa — System & Build Change Log
+# Mitu Bot — System & Build Change Log
+
+> Historical entries before 2026-12-14 use the old working name. The live robot is **Mitu Bot (মিতু বট)**; the `~/piku` folder and `piku.service` unit name are kept for safe upgrades.
 
 ## 2026-12-13 — Phase 1: Access and Safety
 
@@ -100,3 +102,11 @@ Filesystem      Size  Used Avail Use% Mounted on
 - Boot logo/status screen shown before the speech and vision models load (`boot_screen.py`, `main.py`).
 - Journald already capped (`SystemMaxUse=64M`, `RuntimeMaxUse=32M`); runtime is fully offline (no network units, no online ASR fallback).
 - **Check (automated):** service restarts to `READY: idle, camera+mic+speaker OK`; 3 cold boots and a simulated webcam unplug/replug are recorded below.
+
+## 2026-12-14 — Mitu Bot Task 1: new name
+
+- Renamed all visible runtime identity to **Mitu Bot (মিতু বট)**: journal prefix `[MITU]`, logger names `mitu.*`, worker thread names `MituUI`/`MituVision`, class names `MituController`/`MituRuntime`, docstrings, credits and boot unit description.
+- Updated the current `script.yaml` greet/intro lines and regenerated `greet_0.wav`, `greet_1.wav`, `intro.wav`; the hash manifest matched all three and the other 24 clips were skipped unchanged.
+- Added the TTS-only pronunciation fix `আমি মিতু বট` → `আমি হচ্ছি মিতু বট` in `generate_voice.py`. The displayed script still says **মিতু বট**, but the Bangla ASR previously heard the synthesized phrase as **মৃত বট** (“dead bot”). After the fix, ASR hears all three clips as **… আমি হচ্ছি মিতু বট …**; the runtime matching text is unchanged.
+- Kept the `~/piku` folder and `piku.service` unit name for upgrade safety (the unit description is already `Mitu Bot`); renaming them would require changing the pinned venv paths and service wiring. No spoken or on-screen text uses the old name.
+- **Check:** runtime grep is clean apart from historical CHANGES entries and ignored `.bak-*` backups; service restart logs show `[MITU] ... READY`.

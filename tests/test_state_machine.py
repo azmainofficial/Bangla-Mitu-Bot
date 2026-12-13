@@ -5,7 +5,7 @@ import sys
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from main import PikuController, pick_round_questions
+from main import MituController, pick_round_questions
 
 
 class TestPhase8StateMachine(unittest.TestCase):
@@ -27,7 +27,7 @@ class TestPhase8StateMachine(unittest.TestCase):
             except StopIteration:
                 return ("timeout", None, None)
 
-        ctrl = PikuController(
+        ctrl = MituController(
             script=self.script,
             cfg=self.cfg,
             play_clip_fn=lambda c: played_clips.append(c),

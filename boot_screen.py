@@ -6,7 +6,7 @@ from typing import Optional, Tuple
 
 from PIL import Image, ImageDraw, ImageFont
 
-log = logging.getLogger("piku.boot")
+log = logging.getLogger("mitu.boot")
 EN_FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 
 

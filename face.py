@@ -1,4 +1,4 @@
-"""Expressive cartoon eye renderer for Piku Apa (480x320, cyan on black, no mouth/nose)."""
+"""Expressive cartoon eye renderer for Mitu Bot (480x320, cyan on black, no mouth/nose)."""
 
 import math
 import random
@@ -49,7 +49,7 @@ class _EyePose:
 
 
 class EyeFace:
-    """Renders Piku Apa's two large cyan cartoon eyes (~150x180 each) on 480x320 black canvas."""
+    """Renders Mitu Bot's two large cyan cartoon eyes (~150x180 each) on 480x320 black canvas."""
 
     WIDTH = 480
     HEIGHT = 320

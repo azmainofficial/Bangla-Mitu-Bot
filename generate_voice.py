@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Generate offline Bangla voice clips (edge-tts -> 22050Hz mono WAV via ffmpeg)
-and NumPy procedural sound effects (pop, correct, miss, cheer) for Piku Apa.
+and NumPy procedural sound effects (pop, correct, miss, cheer) for Mitu Bot.
 Keeps finished unchanged files and only generates missing or changed clips.
 """
 
@@ -31,6 +31,21 @@ RATE = "-6%"
 PITCH = "+0Hz"
 TARGET_SR = 22050
 
+# TTS-only pronunciation fixes. Displayed script text is never changed; these
+# substitutions only affect the text sent to edge-tts and the clip hash.
+# "আমি মিতু বট" is consistently heard by the Bangla ASR as "আমি মৃত বট";
+# "আমি হচ্ছি মিতু বট" is heard correctly, so speak that instead.
+TTS_PHONETIC = [
+    ("আমি মিতু বট", "আমি হচ্ছি মিতু বট"),
+]
+
+
+def tts_text(text: str) -> str:
+    out = str(text)
+    for src, dst in TTS_PHONETIC:
+        out = out.replace(src, dst)
+    return out
+
 
 def clip_hash(text: str) -> str:
     return hashlib.sha256(f"{VOICE}|{RATE}|{PITCH}|{text}".encode("utf-8")).hexdigest()
@@ -41,19 +56,19 @@ def collect_clips(data: dict) -> list[tuple[str, str]]:
     for key, val in data.get("lines", {}).items():
         if isinstance(val, list):
             for idx, text in enumerate(val):
-                items.append((f"{key}_{idx}", str(text).strip()))
+                items.append((f"{key}_{idx}", tts_text(str(text).strip())))
         else:
-            items.append((key, str(val).strip()))
+            items.append((key, tts_text(str(val).strip())))
 
     for q in data.get("questions", []):
         qid = q["id"]
         opts = q.get("options", [])
         # Question spoken text + reveal spoken text
-        spoken_q = str(q["q"]).strip()
+        spoken_q = tts_text(str(q["q"]).strip())
         if opts:
             spoken_q = f"{spoken_q} এক: {opts[0]}, দুই: {opts[1]}, তিন: {opts[2]}।"
         items.append((f"q_{qid}", spoken_q))
-        items.append((f"q_{qid}_reveal", str(q["reveal"]).strip()))
+        items.append((f"q_{qid}_reveal", tts_text(str(q["reveal"]).strip())))
     return items
 
 

@@ -1,4 +1,4 @@
-"""Quiz question and reveal screen renderer for Piku Apa (480x320)."""
+"""Quiz question and reveal screen renderer for Mitu Bot (480x320)."""
 
 import math
 import time

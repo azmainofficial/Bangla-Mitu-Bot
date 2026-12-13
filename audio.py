@@ -1,5 +1,5 @@
 """
-Pure offline Bangla audio engine for Piku Apa:
+Pure offline Bangla audio engine for Mitu Bot:
 - Device lookup by name (C270 mic, default/Headphones speaker)
 - 100 Hz Butterworth high-pass filter
 - Silero VAD + 0.32s pre-roll buffer
@@ -21,7 +21,7 @@ import sounddevice as sd
 from scipy.io import wavfile
 from scipy.signal import butter, resample_poly, sosfilt, sosfilt_zi
 
-log = logging.getLogger("piku.audio")
+log = logging.getLogger("mitu.audio")
 
 ROOT = Path(__file__).resolve().parent
 MODELS_DIR = ROOT / "models"

@@ -8,7 +8,7 @@ from typing import Optional, Tuple
 import evdev
 from evdev import ecodes
 
-log = logging.getLogger("piku.keypad")
+log = logging.getLogger("mitu.keypad")
 
 KEY_MAP = {
     ecodes.KEY_1: ("answer", 0),

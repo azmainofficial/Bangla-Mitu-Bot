@@ -12,7 +12,7 @@ from typing import Optional, Tuple
 
 import cv2
 
-log = logging.getLogger("piku.vision")
+log = logging.getLogger("mitu.vision")
 
 ROOT = Path(__file__).resolve().parent
 YUNET_MODEL = ROOT / "models" / "face_detection_yunet_2023mar.onnx"
@@ -64,7 +64,7 @@ class VisionTracker:
         if self._thread is not None:
             return
         self._stop.clear()
-        self._thread = threading.Thread(target=self._loop, name="PikuVision", daemon=True)
+        self._thread = threading.Thread(target=self._loop, name="MituVision", daemon=True)
         self._thread.start()
 
     def stop(self) -> None:

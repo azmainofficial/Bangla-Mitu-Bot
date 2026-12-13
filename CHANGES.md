@@ -24,3 +24,11 @@ Filesystem      Size  Used Avail Use% Mounted on
 /dev/mmcblk0p2   29G  4.0G   24G  15% /
 /dev/mmcblk0p1  505M  188M  317M  38% /boot/firmware
 ```
+
+## 2026-12-13 — Phase 2: Packages
+
+- Installed apt packages: `python3-venv`, `python3-pip`, `ffmpeg`, `alsa-utils`, `libportaudio2`, `libfribidi0`, `libraqm0`, `fonts-noto-core`, `v4l-utils`, plus `gcc`, `python3-dev`, `linux-libc-dev` (for building `evdev` wheel).
+- Added `azmain` to `audio,video,input` groups.
+- Created `~/piku/venv` and installed pinned Python packages into `requirements.txt`:
+  - `sherpa-onnx==2.0.4`, `sounddevice==0.5.6`, `numpy==2.5.5`, `scipy==1.18.1`, `pillow==13.0.0`, `opencv-python-headless==5.1.0.95`, `pyyaml==6.0.4`, `evdev==2.0.0`, `edge-tts==7.4.2`.
+- Verified all package imports, `PIL.features.check("raqm") == True`, and Noto Sans Bengali fonts (`NotoSansBengali-Regular.ttf`, `NotoSansBengali-Bold.ttf`).

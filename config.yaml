@@ -14,7 +14,7 @@ audio:
   playback_sample_rate: 22050
   post_playback_mute_ms: 400
   highpass_hz: 100
-  vad_threshold: 0.6
+  vad_threshold: 0.50
 
 vision:
   camera_name: "C270"

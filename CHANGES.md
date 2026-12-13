@@ -57,3 +57,13 @@ Filesystem      Size  Used Avail Use% Mounted on
 
 - Built `fb.py` (fast `mmap` `/dev/fb0` dirty-rect blitter with `ROTATE_90`), `face.py` (all 8 cyan cartoon eye states on white background with 200ms easing, gaze tracking, loudness bounce, star eyes + confetti, pulsing listening ring), `quiz_screen.py` (80px top eye strip, Bangla word-wrapping, 3 numbered answer cards, polygon side-trace, apple counting highlight, picture pop-in overshoot), and `generate_images.py` (`tiger.png`, `shapla.png`, `doel.png`, 300x200 PNGs + `assets/CREDITS.md`).
 - Verified unthrottled 110.1 FPS and paced 25.0 FPS across all 8 states on `/dev/fb0` (exceeding >= 20 FPS check); owner approved white-background look.
+
+## 2026-12-13 — Phase 7: Hearing (Offline Bangla ASR + Benchmark)
+
+- Downloaded `sherpa-onnx-streaming-zipformer-bn-vosk-2026-02-09`, `silero_vad.onnx`, `face_detection_yunet_2023mar.onnx`, and `indicconformer-bn` int8 into `~/piku/models/`.
+- Recorded 20 short C270 test clips (12 quiet + 8 crowd noise) outside git (`~/piku_bench_wavs/`) and benchmarked 3 STT engines on the exact same 20 files:
+  - Zipformer (offline): **16/20** | avg `0.75s` | max `0.77s` (Winner)
+  - IndicConformer Bengali int8 (offline): **16/20** | avg `1.25s` | max `1.28s`
+  - Google STT `bn-BD` (online): **14/20** | avg `2.13s` | max `7.02s`
+- Built `intents.py` (NFC normalization, whole-word matching, `no` before `yes`, phonetic/digit variants), `keypad.py` (optional USB keypad via `evdev`, never reads touch), `audio.py` (100 Hz high-pass, Silero VAD + pre-roll, Zipformer primary with optional 3s-timeout online fallback, playback mute + 400 ms echo tail + reset), and `tests/test_intents.py`.
+- Verified `tests/test_intents.py` (3/3 PASS) and 20-round echo test (0 self-echo of Piku's own words).

@@ -32,3 +32,10 @@ Filesystem      Size  Used Avail Use% Mounted on
 - Created `~/piku/venv` and installed pinned Python packages into `requirements.txt`:
   - `sherpa-onnx==2.0.4`, `sounddevice==0.5.6`, `numpy==2.5.5`, `scipy==1.18.1`, `pillow==13.0.0`, `opencv-python-headless==5.1.0.95`, `pyyaml==6.0.4`, `evdev==2.0.0`, `edge-tts==7.4.2`.
 - Verified all package imports, `PIL.features.check("raqm") == True`, and Noto Sans Bengali fonts (`NotoSansBengali-Regular.ttf`, `NotoSansBengali-Bold.ttf`).
+
+## 2026-12-13 — Phase 3: Display
+
+- Updated `/boot/firmware/config.txt` (backed up to `config.txt.bak-20261213`): `dtoverlay=piscreen,drm,speed=18000000,rotate=90`.
+- Rebooted and verified `ili9486` DRM driver (`fb0: ili9486drmfb`, `320x480 @ 32bpp`, stride `1280`).
+- Rendered direct `/dev/fb0` 480x320 test image rotated via `PIL.Image.Transpose.ROTATE_90` (BGRA8888); owner confirmed upright orientation, true RGB/Cyan colors, and crisp Bangla conjuncts (`পিকু আপা - ক্রিয়েটিভ`).
+- Note: Touch panel is broken and disabled per updated `plan.md` (voice-first + optional staff keypad).

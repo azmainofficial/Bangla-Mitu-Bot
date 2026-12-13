@@ -8,3 +8,4 @@ __pycache__/
 assets/audio/*.mp3
 assets/audio/*.wav
 assets/sfx/*.wav
+assets/audio/.manifest.json

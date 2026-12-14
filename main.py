@@ -445,7 +445,7 @@ class MituRuntime:
         self.script = yaml.safe_load((ROOT / "script.yaml").read_text(encoding="utf-8"))
 
         dcfg = self.cfg.get("display", {})
-        self.fb = Framebuffer(dcfg.get("framebuffer", "/dev/fb0"), dcfg.get("rotation", "ROTATE_90"))
+        self.fb = Framebuffer(dcfg.get("framebuffer", "/dev/fb0"), dcfg.get("rotation", "ROTATE_90"), int(dcfg.get("padding_left", 0)))
         self.font_bold_path = dcfg.get("font_bold", "/usr/share/fonts/truetype/noto/NotoSansBengali-Bold.ttf")
         logo_path = ROOT / dcfg.get("logo", "logo.png")
         self.logo_boot = load_logo(logo_path, (220, 190))

@@ -8,10 +8,10 @@ from typing import List, Optional, Tuple
 
 from PIL import Image, ImageDraw
 
-CYAN = (0, 190, 230)
-CYAN_OUTLINE = (0, 135, 170)
+CYAN = (148, 62, 232)  # Purple primary eye color
+CYAN_OUTLINE = (98, 32, 168)
 BG = (255, 255, 255)
-CYAN_DIM = (0, 140, 175)
+CYAN_DIM = (115, 45, 185)
 WHITE = (255, 255, 255)
 BLACK = (0, 0, 0)
 STAR_YELLOW = (255, 230, 60)
@@ -241,7 +241,7 @@ class EyeFace:
 
         if star_mode:
             # Big glowing cyan outer shape + bright star eyes
-            d.rounded_rectangle([x0, y0, x1, y1], radius=rad, fill=(220, 248, 255), outline=CYAN, width=5)
+            d.rounded_rectangle([x0, y0, x1, y1], radius=rad, fill=(242, 228, 255), outline=CYAN, width=5)
             self._draw_star(d, cx, cy, min(ew, eh) * 0.42, min(ew, eh) * 0.19, CYAN)
             self._draw_star(d, cx, cy, min(ew, eh) * 0.20, min(ew, eh) * 0.09, WHITE)
             return
@@ -316,7 +316,7 @@ class EyeFace:
         if self.state == "listening":
             pulse = 0.5 + 0.5 * math.sin((now - self.state_t0) * 6.5)
             w_ring = int(4 + 6 * pulse)
-            col = (0, int(150 + 105 * pulse), int(185 + 70 * pulse))
+            col = (int(120 + 60 * pulse), int(40 + 35 * pulse), int(200 + 55 * pulse))
             d.rounded_rectangle([3, 3, self.WIDTH - 4, self.HEIGHT - 4], radius=16, outline=col, width=w_ring)
 
         # Attract: warm pulsing ring to pull visitors in.
@@ -359,4 +359,4 @@ class EyeFace:
         star = self.state == "correct"
         self._draw_single_eye(d, 190 + self._smooth_gx * 0.4, cy, mini_w, mini_h, top_lid, bot_lid, 0.0, True, star)
         self._draw_single_eye(d, 290 + self._smooth_gx * 0.4, cy, mini_w, mini_h, top_lid, bot_lid, 0.0, False, star)
-        d.line([(12, 78), (self.WIDTH - 12, 78)], fill=(180, 225, 240), width=2)
+        d.line([(12, 78), (self.WIDTH - 12, 78)], fill=(215, 192, 245), width=2)

@@ -7,6 +7,7 @@ display:
   font_bold: /usr/share/fonts/truetype/noto/NotoSansBengali-Bold.ttf
   fps_target: 24
   logo: logo.png
+  padding_left: 19
 audio:
   mic_name: C270
   speaker_name: default

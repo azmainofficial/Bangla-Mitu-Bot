@@ -16,4 +16,5 @@ All pictures are original cartoon illustrations drawn procedurally by `generate_
 - `assets/images/whale.png` (300x200 PNG) — CC0 1.0
 - `assets/images/rainbow.png` (300x200 PNG) — CC0 1.0
 - `assets/sfx/{pop,correct,miss,cheer}.wav`: Procedurally synthesized with NumPy in `generate_voice.py` — CC0 1.0 Public Domain.
+- `assets/music/ambient_loop.wav`: Original soft pad/ bell loop generated from scratch by `tools/make_music.py` — CC0 1.0 Public Domain.
 - `assets/audio/*.wav`: Synthesized with `edge-tts` (`bn-BD-NabanitaNeural`) via `generate_voice.py`.

@@ -16,6 +16,12 @@ audio:
   highpass_hz: 100
   vad_threshold: 0.5
   speaker_card: Headphones
+music:
+  enabled: true
+  file: assets/music/ambient_loop.wav
+  volume: 0.15
+  duck_ratio: 0.25
+  fade_ms: 300
 vision:
   camera_name: C270
   width: 320

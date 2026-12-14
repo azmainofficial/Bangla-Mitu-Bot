@@ -620,6 +620,11 @@ class MituRuntime:
                     if healthy and not self._ready_chime_done:
                         self._ready_chime_done = True
                         self._play_sfx("pop")
+                        if self.audio.start_music():
+                            log.info(
+                                "Background music on at %.0f%% (ducks while speaking, silent while listening)",
+                                self.audio.music_volume * 100,
+                            )
                         log.info("READY: idle, camera+mic+speaker OK (ready chime played)")
                 if self._error_msg is not None:
                     time.sleep(0.2)
@@ -650,7 +655,7 @@ class MituRuntime:
         finally:
             self._stop.set()
             ui_thread.join(timeout=1.5)
-            self.audio.stop_mic()
+            self.audio.close()
             self.vision.stop()
             self.keypad.close()
             self.fb.close()

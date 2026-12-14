@@ -23,7 +23,7 @@ CONFETTI_COLORS = [
     (255, 145, 40),
 ]
 
-VALID_STATES = ("idle", "greeting", "speaking", "listening", "thinking", "correct", "wrong", "bye")
+VALID_STATES = ("idle", "attract", "greeting", "speaking", "listening", "thinking", "correct", "wrong", "bye")
 
 
 def _lerp(a: float, b: float, t: float) -> float:
@@ -149,6 +149,23 @@ class EyeFace:
                 p.scale_x = 1.06
                 p.scale_y = 0.96
                 p.bot_lid_l = p.bot_lid_r = 0.65
+
+        elif self.state == "attract":
+            # Lively welcome: bounce, sway and alternate winks.
+            bounce = abs(math.sin(dt * 4.2))
+            p.scale_x = 1.06 + 0.06 * math.sin(dt * 5.0)
+            p.scale_y = 1.04 + 0.10 * bounce
+            p.offset_x = 26.0 * math.sin(dt * 2.0)
+            p.offset_y = -10.0 * bounce
+            wink = int(dt / 0.65) % 3
+            if wink == 0:
+                p.bot_lid_l = p.bot_lid_r = 0.62
+            elif wink == 1:
+                p.top_lid_l = 0.86
+                p.bot_lid_r = 0.55
+            else:
+                p.top_lid_r = 0.86
+                p.bot_lid_l = 0.55
 
         elif self.state == "speaking":
             amp = self.loudness if self.loudness > 0.02 else (0.35 + 0.35 * abs(math.sin(dt * 9.0)))
@@ -301,6 +318,17 @@ class EyeFace:
             w_ring = int(4 + 6 * pulse)
             col = (0, int(150 + 105 * pulse), int(185 + 70 * pulse))
             d.rounded_rectangle([3, 3, self.WIDTH - 4, self.HEIGHT - 4], radius=16, outline=col, width=w_ring)
+
+        # Attract: warm pulsing ring to pull visitors in.
+        if self.state == "attract":
+            pulse = 0.5 + 0.5 * math.sin((now - self.state_t0) * 7.0)
+            col = (255, int(175 + 55 * pulse), int(30 + 45 * pulse))
+            d.rounded_rectangle(
+                [3, 3, self.WIDTH - 4, self.HEIGHT - 4],
+                radius=18,
+                outline=col,
+                width=3 + int(2 * pulse),
+            )
 
         # Correct: falling confetti
         if self.state == "correct" and self._confetti:

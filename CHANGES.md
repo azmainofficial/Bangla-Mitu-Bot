@@ -130,3 +130,14 @@ Filesystem      Size  Used Avail Use% Mounted on
 - New `QuizScreen.render_score()` shows the logo top-left, three star slots, the score sentence, and falling confetti for 3/3. Used by the runtime during the SCORE state; score view is cleared on BYE/reset.
 - `MituController` has an optional `show_score_fn` callback; runtime wires it to a thread-safe score view.
 - **Check:** 13/13 tests pass (3 new logo tests); render previews for boot/idle/score 0–3 with and without logo; live `/dev/fb0` capture shows the idle logo without covering the eyes. Owner approved the logo on the real display.
+
+## 2026-12-14 — Mitu Bot Task 3: engaging conversation
+
+- Tagged all 42 questions by kind: Bangladesh 13, science 11, robotics 7, maths 5, visual 6. Each round now takes 3 questions from **different kinds**, still keeps at least one drawn and one picture question when possible, and excludes every question used in the last 5 rounds.
+- `MituController` keeps the five-round question history across visitor sessions and replays. Selection falls back safely if history ever exhausts a kind, so it cannot dead-end.
+- Idle attraction: configurable `attract_min_sec: 45` / `attract_max_sec: 60`; the runtime plays one `attract` line when no face is present. A new `attract` eye state sways, bounces, alternates winks and draws a warm pulsing ring. `AudioEngine.play_wav()` already mutes the mic while any clip plays, including attractions.
+- Greeting → introduction → quiz invitation stays in place. A `countdown` line now introduces every 3-question set. Replaying adds a fresh set without repeating the previous questions.
+- Reactions: correct praise varies (no immediate repeat of the same variant); the `streak` praise plays from the second consecutive correct answer. The score screen shows the logo, three stars and falling confetti on 3/3.
+- After the score, `again` is asked **once**. Yes starts another set; no, silence or an unclear reply says `bye`. Six-second silence still repeats once and then ends politely.
+- `audio.py`: listening now reports `face_left` after the face has been absent for about 3 s (2 s recent-face allowance + 1 s grace). The controller returns straight to `IDLE` without a farewell clip when a visitor walks away mid-round.
+- **Check:** 20/20 unit tests pass; `verify_task3.py` → `TASK3_VERIFY_OK` (10 full rounds, 3 distinct kinds each, no repeat in the last 5 rounds, two 3/3 rounds, replay, visitor-left); live service played `attract_0` at 49 s and the framebuffer capture shows the animated attract eyes.

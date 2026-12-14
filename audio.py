@@ -296,6 +296,8 @@ class AudioEngine:
         self.flush_and_reset()
         deadline = time.monotonic() + timeout_sec
         speech_started = False
+        seen_face = False
+        missing_since: Optional[float] = None
         vad_buf = np.zeros(0, dtype=np.float32)
         pre_roll: collections.deque[np.ndarray] = collections.deque(maxlen=10)
         captured: list[np.ndarray] = []
@@ -307,9 +309,17 @@ class AudioEngine:
                 if kp is not None:
                     return ("keypad", None, kp)
 
-            if face_visible_fn is not None and not face_visible_fn():
-                time.sleep(0.05)
-                continue
+            if face_visible_fn is not None:
+                if not face_visible_fn():
+                    if seen_face and not speech_started:
+                        if missing_since is None:
+                            missing_since = time.monotonic()
+                        elif time.monotonic() - missing_since >= 1.0:
+                            return ("face_left", None, None)
+                    time.sleep(0.05)
+                    continue
+                missing_since = None
+                seen_face = True
 
             try:
                 raw = self._mic_q.get(timeout=0.05)

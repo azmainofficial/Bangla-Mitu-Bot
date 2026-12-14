@@ -14,8 +14,9 @@ import signal
 import sys
 import threading
 import time
+from itertools import combinations
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Collection, Callable, Dict, List, Optional, Sequence, Tuple
 
 import yaml
 
@@ -40,24 +41,80 @@ AUDIO_DIR = ROOT / "assets" / "audio"
 SFX_DIR = ROOT / "assets" / "sfx"
 
 
-def pick_round_questions(all_questions: Sequence[Dict[str, Any]], k: int = 3, rng=None) -> List[Dict[str, Any]]:
-    """Pick k random questions with at least one drawn and at least one picture question."""
-    r = rng or random
-    drawn = [q for q in all_questions if q.get("draw")]
-    pics = [q for q in all_questions if q.get("image")]
-    if not drawn or not pics or len(all_questions) < k:
-        return r.sample(list(all_questions), min(k, len(all_questions)))
+def _question_kind(q: Dict[str, Any]) -> str:
+    kind = q.get("kind")
+    if kind:
+        return str(kind)
+    # Backwards-compatible fallback for old script files.
+    if q.get("draw"):
+        return "visual"
+    return "other"
 
-    q1 = r.choice(drawn)
-    q2 = r.choice(pics)
-    remaining = [q for q in all_questions if q["id"] not in {q1["id"], q2["id"]}]
-    picked = [q1, q2] + r.sample(remaining, max(0, k - 2))
-    r.shuffle(picked)
-    return picked
+
+def _group_by_kind(questions: Sequence[Dict[str, Any]]) -> Dict[str, List[Dict[str, Any]]]:
+    groups: Dict[str, List[Dict[str, Any]]] = {}
+    for q in questions:
+        groups.setdefault(_question_kind(q), []).append(q)
+    return groups
+
+
+def pick_round_questions(
+    all_questions: Sequence[Dict[str, Any]],
+    k: int = 3,
+    rng=None,
+    recent_ids: Optional[Collection[str]] = None,
+) -> List[Dict[str, Any]]:
+    """Pick k questions from distinct kinds, avoiding the last five rounds.
+
+    A round still includes at least one picture question and one drawn question
+    whenever the available kinds make that possible.
+    """
+    r = rng or random
+    if len(all_questions) <= k:
+        return list(all_questions)
+
+    recent = set(recent_ids or ())
+    pool = [q for q in all_questions if q.get("id") not in recent]
+    groups = _group_by_kind(pool)
+    if len(groups) < k:
+        # Never dead-end because history temporarily exhausted the pool.
+        groups = _group_by_kind(all_questions)
+    kinds = list(groups)
+
+    if len(kinds) >= k:
+        plans: List[Tuple[Tuple[str, ...], str, str]] = []
+        for combo in combinations(kinds, k):
+            for draw_kind in combo:
+                if not any(q.get("draw") for q in groups[draw_kind]):
+                    continue
+                for image_kind in combo:
+                    if image_kind == draw_kind:
+                        continue
+                    if any(q.get("image") for q in groups[image_kind]):
+                        plans.append((combo, draw_kind, image_kind))
+        if plans:
+            combo, draw_kind, image_kind = r.choice(plans)
+            picked = [
+                r.choice([q for q in groups[draw_kind] if q.get("draw")]),
+                r.choice([q for q in groups[image_kind] if q.get("image")]),
+            ]
+            picked.extend(r.choice(groups[kk]) for kk in combo if kk not in (draw_kind, image_kind))
+            r.shuffle(picked)
+            return picked
+
+        # No draw+picture plan available: still use distinct kinds.
+        combo = r.sample(kinds, k)
+        return [r.choice(groups[kk]) for kk in combo]
+
+    return r.sample(list(all_questions), min(k, len(all_questions)))
 
 
 class ResetToIdle(Exception):
     """Raised when staff presses keypad '0' to reset immediately to IDLE."""
+
+
+class VisitorLeft(Exception):
+    """Raised when the visitor walks away from the camera during a round."""
 
 
 class MituController:
@@ -91,29 +148,83 @@ class MituController:
         self.q_per_round = int(ccfg.get("questions_per_round", 3))
         self.silence_sec = float(ccfg.get("silence_timeout_sec", 6.0))
         self.cooldown_sec = float(ccfg.get("cooldown_sec", 30.0))
+        self.attract_min_sec = float(ccfg.get("attract_min_sec", 45.0))
+        self.attract_max_sec = max(self.attract_min_sec, float(ccfg.get("attract_max_sec", 60.0)))
 
         self.state = "IDLE"
         self.last_score = 0
+        self.current_question: Optional[Dict[str, Any]] = None
+        self.recent_rounds: List[List[str]] = []
+        self._last_variant: Dict[str, int] = {}
 
     def _pick_variant(self, base_key: str) -> str:
         val = self.script.get("lines", {}).get(base_key)
-        if isinstance(val, list):
-            idx = self.rng.randrange(len(val))
+        if isinstance(val, list) and val:
+            if len(val) > 1 and base_key in self._last_variant:
+                choices = [i for i in range(len(val)) if i != self._last_variant[base_key]]
+                idx = self.rng.choice(choices)
+            else:
+                idx = self.rng.randrange(len(val))
+            self._last_variant[base_key] = idx
             return f"{base_key}_{idx}"
         return base_key
+
+    def idle_attract(self) -> None:
+        """Play one attraction line. audio.play_wav mutes the mic for its duration."""
+        self.state = "IDLE"
+        self.set_eye("attract")
+        self.play_clip(self._pick_variant("attract"))
+        self.set_eye("idle")
+
+    def next_attract_delay(self) -> float:
+        return self.rng.uniform(self.attract_min_sec, self.attract_max_sec)
+
+    def _pick_round(self) -> List[Dict[str, Any]]:
+        recent = {qid for round_ids in self.recent_rounds for qid in round_ids}
+        picked = pick_round_questions(
+            self.script["questions"], self.q_per_round, rng=self.rng, recent_ids=recent
+        )
+        self.recent_rounds.append([q["id"] for q in picked])
+        self.recent_rounds = self.recent_rounds[-5:]
+        return picked
 
     def _check_reset(self, src: str, kp: Optional[Tuple[str, Optional[int]]]) -> None:
         if src == "keypad" and kp is not None and kp[0] == "reset":
             log.info("Staff keypad RESET (0) pressed -> returning to IDLE")
             raise ResetToIdle()
 
+    def _listen_event(self, label: str, summary: Dict[str, Any]):
+        self.set_eye("listening")
+        src, text, kp = self.listen(self.silence_sec)
+        self._check_reset(src, kp)
+        if src == "face_left":
+            log.info("Visitor left during %s -> returning to IDLE", label)
+            raise VisitorLeft()
+        return src, text, kp
+
+    def _play_countdown(self) -> None:
+        self.state = "COUNTDOWN"
+        self.set_eye("speaking")
+        self.play_clip(self._pick_variant("countdown"))
+
+    def _return_idle(self) -> None:
+        self.current_question = None
+        self.show_quiz(None, None, False)
+        self.show_score(None)
+        self.state = "IDLE"
+        self.set_eye("idle")
+
     def run_single_round(self) -> Dict[str, Any]:
-        """Run one complete visitor session starting from GREET through BYE. Returns round summary."""
+        """Run one visitor session (greeting through the final bye). Returns a summary."""
         summary: Dict[str, Any] = {
             "completed": False,
             "accepted_quiz": False,
             "questions_asked": 0,
+            "question_ids": [],
             "score": 0,
+            "round_scores": [],
+            "replays": 0,
+            "again_answer": None,
             "exit_reason": "",
             "transcripts": [],
         }
@@ -130,9 +241,7 @@ class MituController:
 
             replied = False
             for attempt in range(2):
-                self.set_eye("listening")
-                src, text, kp = self.listen(self.silence_sec)
-                self._check_reset(src, kp)
+                src, text, kp = self._listen_event("GREET", summary)
                 if src == "voice" and text:
                     summary["transcripts"].append(("GREET", text))
                     replied = True
@@ -163,9 +272,7 @@ class MituController:
 
             decision: Optional[str] = None
             for attempt in range(2):
-                self.set_eye("listening")
-                src, text, kp = self.listen(self.silence_sec)
-                self._check_reset(src, kp)
+                src, text, kp = self._listen_event("ASK_QUIZ", summary)
                 if src == "keypad" and kp is not None:
                     if kp[0] in ("yes", "answer"):
                         decision = "yes"
@@ -192,91 +299,133 @@ class MituController:
                 return summary
 
             summary["accepted_quiz"] = True
-            questions = pick_round_questions(self.script["questions"], self.q_per_round, rng=self.rng)
-            score = 0
+            self._play_countdown()
 
-            # 4. 3 x (QUESTION -> LISTEN -> REVEAL)
-            for q in questions:
-                qid = q["id"]
-                summary["questions_asked"] += 1
-                self.state = "QUESTION"
-                self.set_eye("speaking")
-                self.show_quiz(q, None, False)
-                self.play_clip(f"q_{qid}")
-
-                self.state = "LISTEN"
-                chosen: Optional[int] = None
-                for attempt in range(2):
-                    self.set_eye("listening")
-                    src, text, kp = self.listen(self.silence_sec)
-                    self._check_reset(src, kp)
-                    if src == "keypad" and kp is not None and kp[0] == "answer":
-                        chosen = int(kp[1])
-                        summary["transcripts"].append((f"Q:{qid}", f"keypad:{chosen+1}"))
-                        break
-                    if src == "voice" and text:
-                        summary["transcripts"].append((f"Q:{qid}", text))
-                        chosen = match_answer(text, q["options"])
-                        if chosen is not None:
-                            break
-
-                    if attempt == 0:
-                        log.info("Q:%s silence/unmatched -> playing repeat once", qid)
-                        self.set_eye("speaking")
-                        self.play_clip(self._pick_variant("repeat"))
-
-                if chosen is None:
-                    summary["exit_reason"] = f"question_silence_2x:{qid}"
-                    self.show_quiz(None, None, False)
-                    self._do_bye()
+            while True:
+                questions = self._pick_round()
+                score = self._run_quiz_set(questions, summary)
+                if score is None:
                     return summary
 
-                # REVEAL
-                self.state = "REVEAL"
-                is_right = (chosen == int(q["answer"]))
-                if is_right:
-                    score += 1
-                    summary['score'] = score
-                    self.set_eye("correct")
-                    self.show_quiz(q, chosen, True)
-                    self.play_sfx("correct")
-                    self.play_clip(self._pick_variant("correct"))
-                else:
-                    self.set_eye("wrong")
-                    self.show_quiz(q, chosen, True)
-                    self.play_sfx("miss")
-                    self.play_clip(self._pick_variant("wrong"))
+                # 5. SCORE: stars, logo and confetti for 3/3
+                self.state = "SCORE"
+                self.last_score = score
+                summary["score"] = score
+                summary["round_scores"].append(score)
+                self.show_quiz(None, None, False)
+                self.show_score(score)
+                self.set_eye("correct" if score >= 2 else "greeting")
+                if score >= 1:
+                    self.play_sfx("cheer")
+                self.play_clip(self._pick_variant(f"score_{min(3, max(0, score))}"))
 
-                if q.get("image"):
-                    self.play_sfx("pop")
-                self.play_clip(f"q_{qid}_reveal")
-                # Ensure visitor gets full 3s to enjoy the reveal picture/animation
-                self.sleep(2.2)
+                # 6. AGAIN -> asked once. No or silence -> BYE.
+                self.state = "AGAIN"
+                self.set_eye("speaking")
+                self.play_clip(self._pick_variant("again"))
+                src, text, kp = self._listen_event("AGAIN", summary)
+                answer = "silence"
+                if src == "keypad" and kp is not None:
+                    if kp[0] in ("yes", "answer"):
+                        answer = "yes"
+                    elif kp[0] == "no":
+                        answer = "no"
+                    summary["transcripts"].append(("AGAIN", f"keypad:{kp[0]}"))
+                elif src == "voice" and text:
+                    summary["transcripts"].append(("AGAIN", text))
+                    answer = match_yes_no(text, self.script["intents"]) or "unclear"
+                summary["again_answer"] = answer
 
-            # 5. SCORE
-            self.state = "SCORE"
-            self.last_score = score
-            summary["score"] = score
-            self.show_quiz(None, None, False)
-            self.show_score(score)
-            self.set_eye("correct" if score >= 2 else "greeting")
-            if score >= 1:
-                self.play_sfx("cheer")
-            self.play_clip(self._pick_variant(f"score_{min(3, max(0, score))}"))
+                if answer == "yes":
+                    log.info("Visitor wants another quiz -> starting new question set")
+                    summary["replays"] += 1
+                    self.show_score(None)
+                    self._play_countdown()
+                    continue
 
-            # 6. BYE -> IDLE
-            summary["completed"] = True
-            summary["exit_reason"] = "completed"
-            self._do_bye()
-            return summary
+                summary["completed"] = True
+                summary["exit_reason"] = "completed"
+                self._do_bye()
+                return summary
 
         except ResetToIdle:
-            self.show_quiz(None, None, False)
-            self.show_score(None)
-            self.state = "IDLE"
-            self.set_eye("idle")
+            self._return_idle()
             summary["exit_reason"] = "keypad_reset"
             return summary
+        except VisitorLeft:
+            self._return_idle()
+            summary["exit_reason"] = "visitor_left"
+            return summary
+
+    def _run_quiz_set(self, questions: Sequence[Dict[str, Any]], summary: Dict[str, Any]) -> Optional[int]:
+        """Ask one set of questions. Returns the score, or None when the round ended politely."""
+        score = 0
+        streak = 0
+        for q in questions:
+            qid = q["id"]
+            self.current_question = q
+            summary["questions_asked"] += 1
+            summary["question_ids"].append(qid)
+            self.state = "QUESTION"
+            self.set_eye("speaking")
+            self.show_quiz(q, None, False)
+            self.play_clip(f"q_{qid}")
+
+            self.state = "LISTEN"
+            chosen: Optional[int] = None
+            for attempt in range(2):
+                src, text, kp = self._listen_event(f"Q:{qid}", summary)
+                if src == "keypad" and kp is not None and kp[0] == "answer":
+                    chosen = int(kp[1])
+                    summary["transcripts"].append((f"Q:{qid}", f"keypad:{chosen+1}"))
+                    break
+                if src == "voice" and text:
+                    summary["transcripts"].append((f"Q:{qid}", text))
+                    chosen = match_answer(text, q["options"])
+                    if chosen is not None:
+                        break
+
+                if attempt == 0:
+                    log.info("Q:%s silence/unmatched -> playing repeat once", qid)
+                    self.set_eye("speaking")
+                    self.play_clip(self._pick_variant("repeat"))
+
+            if chosen is None:
+                summary["exit_reason"] = f"question_silence_2x:{qid}"
+                self.current_question = None
+                self.show_quiz(None, None, False)
+                self._do_bye()
+                return None
+
+            # REVEAL
+            self.state = "REVEAL"
+            is_right = (chosen == int(q["answer"]))
+            if is_right:
+                score += 1
+                streak += 1
+                summary["score"] = score
+                self.set_eye("correct")
+                self.show_quiz(q, chosen, True)
+                self.play_sfx("correct")
+                praise = "streak" if streak >= 2 else "correct"
+                if streak >= 2:
+                    log.info("Streak: %d correct in a row -> special praise", streak)
+                self.play_clip(self._pick_variant(praise))
+            else:
+                streak = 0
+                self.set_eye("wrong")
+                self.show_quiz(q, chosen, True)
+                self.play_sfx("miss")
+                self.play_clip(self._pick_variant("wrong"))
+
+            if q.get("image"):
+                self.play_sfx("pop")
+            self.play_clip(f"q_{qid}_reveal")
+            # Ensure visitor gets full 3s to enjoy the reveal picture/animation
+            self.sleep(2.2)
+
+        self.current_question = None
+        return score
 
     def _do_bye(self) -> None:
         self.state = "BYE"
@@ -405,10 +554,9 @@ class MituRuntime:
             self.audio.play_wav(p)
 
     def _listen(self, timeout_sec: float):
-        max_age = 6.0 if self.controller.state == "GREET" else 25.0
         return self.audio.listen_utterance(
             timeout_sec=timeout_sec,
-            face_visible_fn=lambda: self.vision.has_face_recently(max_age=max_age),
+            face_visible_fn=lambda: self.vision.has_face_recently(max_age=2.0),
             keypad=self.keypad,
         )
 
@@ -449,6 +597,7 @@ class MituRuntime:
         cooldown_sec = float(self.cfg.get("conversation", {}).get("cooldown_sec", 30.0))
         cooldown_until = 0.0
         last_health = 0.0
+        next_attract = time.monotonic() + self.controller.next_attract_delay()
         results: List[Dict[str, Any]] = []
 
         # Give the camera a moment to open before the first health check
@@ -456,7 +605,10 @@ class MituRuntime:
         while not self.vision.camera_ok and time.monotonic() < t_wait:
             time.sleep(0.2)
 
-        log.info("Entering IDLE loop (near_hold=%.1fs)", near_hold)
+        log.info(
+            "Entering IDLE loop (near_hold=%.1fs, attract every %.0f-%.0fs)",
+            near_hold, self.controller.attract_min_sec, self.controller.attract_max_sec,
+        )
         try:
             while not self._stop.is_set():
                 if max_rounds is not None and len(results) >= max_rounds:
@@ -473,9 +625,16 @@ class MituRuntime:
                     time.sleep(0.2)
                     continue
 
+                now = time.monotonic()
                 kp = self.keypad.poll()
                 force_start = kp is not None and kp[0] in ("yes", "answer")
                 if not force_start:
+                    if now >= next_attract and not self.vision.has_face_recently(max_age=2.0):
+                        log.info("IDLE attract line -> lively eyes, mic muted during playback")
+                        self.controller.idle_attract()
+                        log.info("Attract finished -> back to idle")
+                        next_attract = time.monotonic() + self.controller.next_attract_delay()
+                        continue
                     if now < cooldown_until or self.vision.near_duration() < near_hold:
                         time.sleep(0.1)
                         continue
@@ -487,6 +646,7 @@ class MituRuntime:
                 log.info("Round %d finished: %s", len(results), res)
                 self.vision.reset_near()
                 cooldown_until = time.monotonic() + (2.0 if max_rounds is not None else cooldown_sec)
+                next_attract = time.monotonic() + self.controller.next_attract_delay()
         finally:
             self._stop.set()
             ui_thread.join(timeout=1.5)

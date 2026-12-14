@@ -27,5 +27,7 @@ conversation:
   questions_per_round: 3
   silence_timeout_sec: 6.0
   cooldown_sec: 30.0
+  attract_min_sec: 45
+  attract_max_sec: 60
 keypad:
   enabled: true

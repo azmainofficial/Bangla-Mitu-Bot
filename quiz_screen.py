@@ -1,13 +1,14 @@
 """Quiz question and reveal screen renderer for Mitu Bot (480x320)."""
 
 import math
+import random
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageDraw, ImageFont
 
-from face import BLACK, CYAN, WHITE, EyeFace
+from face import BLACK, CONFETTI_COLORS, CYAN, WHITE, EyeFace
 
 ROOT = Path(__file__).resolve().parent
 IMAGES_DIR = ROOT / "assets" / "images"
@@ -34,13 +35,28 @@ class QuizScreen:
         face: EyeFace,
         font_regular: str = "/usr/share/fonts/truetype/noto/NotoSansBengali-Regular.ttf",
         font_bold: str = "/usr/share/fonts/truetype/noto/NotoSansBengali-Bold.ttf",
+        logo: Optional[Image.Image] = None,
     ) -> None:
         self.face = face
+        self.logo = logo
         self.font_q = ImageFont.truetype(font_bold, 21)
         self.font_opt = ImageFont.truetype(font_bold, 19)
         self.font_num = ImageFont.truetype(font_bold, 22)
         self.font_small = ImageFont.truetype(font_regular, 17)
         self._img_cache: Dict[str, Image.Image] = {}
+        rng = random.Random(2026)
+        self._score_confetti = [
+            (
+                rng.uniform(8, 472),
+                rng.uniform(-50, 50),
+                rng.uniform(35, 85),
+                rng.choice(CONFETTI_COLORS),
+                rng.randint(4, 7),
+            )
+            for _ in range(30)
+        ]
+        self._score_t0 = time.monotonic()
+        self._last_score: Optional[int] = None
 
     def _load_picture(self, filename: str) -> Optional[Image.Image]:
         if filename in self._img_cache:
@@ -91,7 +107,18 @@ class QuizScreen:
         if num_label:
             d.text((cx - 5, cy - 10), num_label, fill=WHITE, font=self.font_small)
 
-    def _draw_star(self, d: ImageDraw.ImageDraw, cx: int, cy: int, r: int = 16, highlight: bool = False, num_label: str = "") -> None:
+    def _draw_star(
+        self,
+        d: ImageDraw.ImageDraw,
+        cx: int,
+        cy: int,
+        r: int = 16,
+        highlight: bool = False,
+        num_label: str = "",
+        fill: Tuple[int, int, int] = (255, 205, 45),
+        outline: Tuple[int, int, int] = (190, 120, 0),
+        shine: bool = True,
+    ) -> None:
         if highlight:
             d.ellipse([cx - r - 5, cy - r - 5, cx + r + 5, cy + r + 5], outline=(255, 150, 0), width=3)
         pts: List[Tuple[float, float]] = []
@@ -99,8 +126,9 @@ class QuizScreen:
             ang = math.radians(-90 + i * 36)
             rr = r if i % 2 == 0 else r * 0.45
             pts.append((cx + rr * math.cos(ang), cy + rr * math.sin(ang)))
-        d.polygon(pts, fill=(255, 205, 45), outline=(190, 120, 0), width=2)
-        d.ellipse([cx - 5, cy - 10, cx - 1, cy - 6], fill=(255, 245, 170))
+        d.polygon(pts, fill=fill, outline=outline, width=2)
+        if shine:
+            d.ellipse([cx - 5, cy - 10, cx - 1, cy - 6], fill=(255, 245, 170))
         if num_label:
             d.text((cx - 5, cy - 8), num_label, fill=TEXT_DARK, font=self.font_small)
 
@@ -268,5 +296,50 @@ class QuizScreen:
                 img.paste(resized, (px, py))
             else:
                 self._draw_answer_fallback(d, question, correct_idx)
+
+        return img
+
+    def render_score(self, score: int, now: Optional[float] = None) -> Image.Image:
+        """Score screen with logo, three stars and confetti for a perfect round."""
+        if now is None:
+            now = time.monotonic()
+        score = max(0, min(3, int(score)))
+        if score != self._last_score:
+            self._last_score = score
+            self._score_t0 = now
+
+        img = Image.new("RGB", (self.WIDTH, self.HEIGHT), (247, 251, 253))
+        d = ImageDraw.Draw(img)
+        self.face.draw_mini_strip(d, now)
+
+        if self.logo is not None:
+            img.paste(self.logo, (12, 8), self.logo)
+
+        title = "তোমার স্কোর"
+        bbox = d.textbbox((0, 0), title, font=self.font_q)
+        d.text(((self.WIDTH - (bbox[2] - bbox[0])) // 2, 86), title, fill=TEXT_DARK, font=self.font_q)
+
+        for idx in range(3):
+            cx = self.WIDTH // 2 + (idx - 1) * 112
+            if idx < score:
+                self._draw_star(d, cx, 164, r=30)
+            else:
+                self._draw_star(d, cx, 164, r=30, fill=(228, 235, 241), outline=(155, 172, 184), shine=False)
+
+        earned = BANGLA_DIGITS[score - 1] if score > 0 else "০"
+        msg = f"তিনটি প্রশ্নের মধ্যে {earned}টি সঠিক"
+        font = self.font_opt
+        bbox = d.textbbox((0, 0), msg, font=font)
+        if (bbox[2] - bbox[0]) > self.WIDTH - 30:
+            font = self.font_small
+            bbox = d.textbbox((0, 0), msg, font=font)
+        d.text(((self.WIDTH - (bbox[2] - bbox[0])) // 2, 214), msg, fill=TEXT_DARK, font=font)
+
+        if score == 3:
+            dt = now - self._score_t0
+            for idx, (x0, y0, vy, col, sz) in enumerate(self._score_confetti):
+                cx = x0 + 10 * math.sin(dt * 1.5 + idx)
+                cy = (y0 + vy * dt) % (self.HEIGHT + 24) - 12
+                d.rectangle([cx - sz, cy - sz // 2, cx + sz, cy + sz // 2], fill=col)
 
         return img

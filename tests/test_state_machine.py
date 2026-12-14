@@ -19,6 +19,7 @@ class TestPhase8StateMachine(unittest.TestCase):
         played_clips = []
         played_sfx = []
         eye_states = []
+        score_views = []
         it = iter(inputs)
 
         def listen_fn(_timeout):
@@ -35,10 +36,11 @@ class TestPhase8StateMachine(unittest.TestCase):
             listen_fn=listen_fn,
             set_eye_fn=lambda e: eye_states.append(e),
             show_quiz_fn=lambda q, c, r: None,
+            show_score_fn=lambda s: score_views.append(s),
             sleep_fn=lambda _s: None,
             rng=random.Random(42),
         )
-        return ctrl, played_clips, played_sfx, eye_states
+        return ctrl, played_clips, played_sfx, eye_states, score_views
 
     def test_pick_round_questions_always_has_drawn_and_picture(self):
         rng = random.Random(123)
@@ -57,7 +59,7 @@ class TestPhase8StateMachine(unittest.TestCase):
             ("voice", "এক", None),          # Q2
             ("voice", "তিন", None),          # Q3
         ]
-        ctrl, clips, sfx, _ = self._make_controller(inputs)
+        ctrl, clips, sfx, _, scores = self._make_controller(inputs)
         res = ctrl.run_single_round()
         self.assertTrue(res["completed"])
         self.assertTrue(res["accepted_quiz"])
@@ -65,9 +67,11 @@ class TestPhase8StateMachine(unittest.TestCase):
         self.assertEqual(ctrl.state, "IDLE")
         self.assertTrue(clips[-1].startswith("bye"))
         self.assertTrue(any(c.startswith("score_") for c in clips))
+        self.assertTrue(any(isinstance(s, int) for s in scores))
+        self.assertIsNone(scores[-1])
 
     def test_every_runtime_line_key_resolves_to_a_variant(self):
-        ctrl, _, _, _ = self._make_controller([])
+        ctrl, _, _, _, _ = self._make_controller([])
         keys = [
             "attract", "greet", "intro", "ask_quiz", "countdown",
             "correct", "wrong", "streak", "repeat", "score_0", "score_1",
@@ -86,7 +90,7 @@ class TestPhase8StateMachine(unittest.TestCase):
             ("keypad", None, ("answer", 1)),    # Q2 (key 2)
             ("keypad", None, ("answer", 2)),    # Q3 (key 3)
         ]
-        ctrl, clips, _, _ = self._make_controller(inputs)
+        ctrl, clips, _, _, _ = self._make_controller(inputs)
         res = ctrl.run_single_round()
         self.assertTrue(res["completed"])
         self.assertEqual(res["questions_asked"], 3)
@@ -97,7 +101,7 @@ class TestPhase8StateMachine(unittest.TestCase):
             ("voice", "ভালো", None),
             ("voice", "না থাক", None),
         ]
-        ctrl, clips, _, _ = self._make_controller(inputs)
+        ctrl, clips, _, _, _ = self._make_controller(inputs)
         res = ctrl.run_single_round()
         self.assertFalse(res["completed"])
         self.assertEqual(res["exit_reason"], "declined_quiz")
@@ -111,7 +115,7 @@ class TestPhase8StateMachine(unittest.TestCase):
             ("timeout", None, None),  # Q1 silence 1 -> plays repeat
             ("timeout", None, None),  # Q1 silence 2 -> polite BYE
         ]
-        ctrl, clips, _, _ = self._make_controller(inputs)
+        ctrl, clips, _, _, _ = self._make_controller(inputs)
         res = ctrl.run_single_round()
         self.assertFalse(res["completed"])
         self.assertIn("question_silence_2x", res["exit_reason"])
@@ -124,7 +128,7 @@ class TestPhase8StateMachine(unittest.TestCase):
             ("voice", "হ্যাঁ", None),
             ("keypad", None, ("reset", None)),
         ]
-        ctrl, _, _, _ = self._make_controller(inputs)
+        ctrl, _, _, _, _ = self._make_controller(inputs)
         res = ctrl.run_single_round()
         self.assertEqual(res["exit_reason"], "keypad_reset")
         self.assertEqual(ctrl.state, "IDLE")

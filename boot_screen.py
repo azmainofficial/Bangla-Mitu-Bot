@@ -10,6 +10,29 @@ log = logging.getLogger("mitu.boot")
 EN_FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 
 
+def _drop_white_background(im: Image.Image) -> Image.Image:
+    """Make an opaque white-backed logo usable on the black idle screen.
+
+    Keeps coloured pixels and dark/grey text, feathers light anti-aliased edges,
+    and leaves a real transparent logo untouched.
+    """
+    rgb = im.convert("RGB")
+    out = Image.new("RGBA", im.size)
+    src = rgb.load()
+    dst = out.load()
+    for y in range(im.height):
+        for x in range(im.width):
+            r, g, b = src[x, y]
+            mx, mn = max(r, g, b), min(r, g, b)
+            sat = mx - mn
+            if sat > 28 or mx < 200:
+                a = 255
+            else:
+                a = int(max(0, min(255, (248 - mx) * 255 / 48)))
+            dst[x, y] = (r, g, b, a)
+    return out
+
+
 def load_logo(path: Path, max_wh: Tuple[int, int]) -> Optional[Image.Image]:
     """Load transparent PNG and scale it keeping its aspect ratio. Returns None if missing/broken."""
     try:
@@ -17,6 +40,13 @@ def load_logo(path: Path, max_wh: Tuple[int, int]) -> Optional[Image.Image]:
             log.info("Logo not found at %s -> running without logo", path)
             return None
         im = Image.open(path).convert("RGBA")
+        if im.getchannel("A").getextrema() == (255, 255):
+            # The owner-supplied file may be a logo flattened onto white.
+            im = _drop_white_background(im)
+            log.info("Logo %s was opaque -> removed white background", path)
+        bbox = im.getbbox()
+        if bbox:
+            im = im.crop(bbox)
         im.thumbnail(max_wh, Image.Resampling.LANCZOS)
         return im
     except Exception as e:

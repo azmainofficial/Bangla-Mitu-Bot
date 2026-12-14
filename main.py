@@ -72,6 +72,7 @@ class MituController:
         listen_fn: Callable[[float], Tuple[str, Optional[str], Optional[Tuple[str, Optional[int]]]]],
         set_eye_fn: Callable[[str], None],
         show_quiz_fn: Callable[[Optional[Dict[str, Any]], Optional[int], bool], None],
+        show_score_fn: Optional[Callable[[Optional[int]], None]] = None,
         sleep_fn: Callable[[float], None] = time.sleep,
         rng=None,
     ) -> None:
@@ -82,6 +83,7 @@ class MituController:
         self.listen = listen_fn
         self.set_eye = set_eye_fn
         self.show_quiz = show_quiz_fn
+        self.show_score = show_score_fn or (lambda _score: None)
         self.sleep = sleep_fn
         self.rng = rng or random
 
@@ -118,6 +120,7 @@ class MituController:
         try:
             # 1. GREET -> any reply (silence 6s: repeat once; twice: BYE)
             self.state = "GREET"
+            self.show_score(None)
             self.show_quiz(None, None, False)
             self.set_eye("greeting")
             greet_clip = self._pick_variant("greet")
@@ -255,6 +258,7 @@ class MituController:
             self.last_score = score
             summary["score"] = score
             self.show_quiz(None, None, False)
+            self.show_score(score)
             self.set_eye("correct" if score >= 2 else "greeting")
             if score >= 1:
                 self.play_sfx("cheer")
@@ -268,6 +272,7 @@ class MituController:
 
         except ResetToIdle:
             self.show_quiz(None, None, False)
+            self.show_score(None)
             self.state = "IDLE"
             self.set_eye("idle")
             summary["exit_reason"] = "keypad_reset"
@@ -276,6 +281,7 @@ class MituController:
     def _do_bye(self) -> None:
         self.state = "BYE"
         self.show_quiz(None, None, False)
+        self.show_score(None)
         self.set_eye("bye")
         self.play_clip(self._pick_variant("bye"))
         self.state = "IDLE"
@@ -292,18 +298,21 @@ class MituRuntime:
         dcfg = self.cfg.get("display", {})
         self.fb = Framebuffer(dcfg.get("framebuffer", "/dev/fb0"), dcfg.get("rotation", "ROTATE_90"))
         self.font_bold_path = dcfg.get("font_bold", "/usr/share/fonts/truetype/noto/NotoSansBengali-Bold.ttf")
-        self.logo_boot = load_logo(ROOT / dcfg.get("logo", "logo.png"), (220, 190))
+        logo_path = ROOT / dcfg.get("logo", "logo.png")
+        self.logo_boot = load_logo(logo_path, (220, 190))
+        self.logo_small = load_logo(logo_path, (80, 48))
 
         # Show logo immediately while the speech and vision models load
         t_boot = time.monotonic()
         self._show_status("লোড হচ্ছে…", "Loading, please wait")
         log.info("Boot screen shown")
 
-        self.face = EyeFace()
+        self.face = EyeFace(logo=self.logo_small)
         self.quiz_screen = QuizScreen(
             self.face,
             font_regular=dcfg.get("font_regular", "/usr/share/fonts/truetype/noto/NotoSansBengali-Regular.ttf"),
             font_bold=self.font_bold_path,
+            logo=self.logo_small,
         )
         self.fps_target = float(dcfg.get("fps_target", 24))
 
@@ -319,6 +328,7 @@ class MituRuntime:
         self._reveal_t0 = 0.0
         self._error_msg: Optional[Tuple[str, str]] = None
         self._error_img = None
+        self._score_view: Optional[int] = None
         self._ready_chime_done = False
         self._stop = threading.Event()
 
@@ -330,6 +340,7 @@ class MituRuntime:
             listen_fn=self._listen,
             set_eye_fn=self.face.set_state,
             show_quiz_fn=self._set_quiz_view,
+            show_score_fn=self._set_score_view,
         )
 
     # ---------- status / error screens ----------
@@ -376,6 +387,10 @@ class MituRuntime:
             if reveal:
                 self._reveal_t0 = time.monotonic()
 
+    def _set_score_view(self, score: Optional[int]) -> None:
+        with self._ui_lock:
+            self._score_view = score
+
     def _play_clip(self, clip_id: str) -> None:
         p = AUDIO_DIR / f"{clip_id}.wav"
         if not p.exists():
@@ -410,10 +425,13 @@ class MituRuntime:
                 rev = self._reveal
                 rev_el = (t0 - self._reveal_t0) if rev else 0.0
                 err_img = self._error_img
+                score = self._score_view
             if q is not None:
                 img = self.quiz_screen.render_question(q, chosen_idx=chosen, reveal=rev, reveal_elapsed=rev_el, now=t0)
             elif err_img is not None:
                 img = err_img
+            elif score is not None:
+                img = self.quiz_screen.render_score(score, now=t0)
             else:
                 img = self.face.render(now=t0)
             self.fb.blit(img)

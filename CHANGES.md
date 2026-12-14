@@ -121,3 +121,12 @@ Filesystem      Size  Used Avail Use% Mounted on
 - `quiz_screen.py`: count drawings now support both `apple` and `star`; a missing/unreadable picture no longer aborts the reveal — it shows a large **“সঠিক উত্তর”** card with the answer text.
 - `intents.py`: option words are normalized with the same homophone table as speech, so spoken **“সাত”** matches the option **“সাতটি”** without weakening whole-word matching.
 - **Check:** `verify_task2.py` → `TASK2_VERIFY_OK` (141 clips, 42 questions, 13 pictures, 6 drawings); star and missing-picture renders saved; 10/10 unit tests pass; service restarted to `[MITU] ... READY`.
+
+## 2026-12-14 — Mitu Bot Task 5: company logo
+
+- `boot_screen.py`: `load_logo()` keeps the aspect ratio, trims transparent padding, and returns `None` for a missing/broken file. If the supplied PNG is fully opaque (the owner file was flattened onto white), the loader removes the white background with a saturation/darkness matte so it works on the dark/white screens. `logo.png` itself was replaced with the transparent RGBA version (the original remains in git history).
+- Boot/loading/error screen already used `render_status()`; it now gets the trimmed logo and still works with `logo=None`.
+- Idle face shows the small logo in the bottom-right corner. Geometry check: logo box `(390, 280)–(470, 314)` vs eye box `(60, 64)–(420, 260)` → **zero overlap**.
+- New `QuizScreen.render_score()` shows the logo top-left, three star slots, the score sentence, and falling confetti for 3/3. Used by the runtime during the SCORE state; score view is cleared on BYE/reset.
+- `MituController` has an optional `show_score_fn` callback; runtime wires it to a thread-safe score view.
+- **Check:** 13/13 tests pass (3 new logo tests); render previews for boot/idle/score 0–3 with and without logo; live `/dev/fb0` capture shows the idle logo without covering the eyes. Owner approved the logo on the real display.

@@ -4,7 +4,7 @@ import math
 import random
 import time
 from dataclasses import dataclass
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 from PIL import Image, ImageDraw
 
@@ -59,8 +59,9 @@ class EyeFace:
     RIGHT_CX = 342
     BASE_CY = 160
 
-    def __init__(self) -> None:
+    def __init__(self, logo: Optional[Image.Image] = None) -> None:
         self.state = "idle"
+        self.logo = logo
         self.state_t0 = time.monotonic()
         self.transition_dur = 0.20  # 200ms smooth easing
 
@@ -308,6 +309,12 @@ class EyeFace:
                 cx = (x0 + vx * dt_c) % self.WIDTH
                 cy = (y0 + vy * dt_c) % (self.HEIGHT + 20)
                 d.rectangle([cx - sz, cy - sz // 2, cx + sz, cy + sz // 2], fill=col)
+
+        # Small transparent logo in the bottom-right corner while idle.
+        # Kept below the eyes (eyes end near y=250) so it never covers them.
+        if self.state == "idle" and self.logo is not None:
+            lw, lh = self.logo.size
+            img.paste(self.logo, (self.WIDTH - lw - 10, self.HEIGHT - lh - 6), self.logo)
 
         return img
 

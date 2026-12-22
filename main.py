@@ -1265,12 +1265,20 @@ class MituRuntime:
             except Exception:
                 pass
             def _do_poweroff():
-                time.sleep(1.5)
-                try:
-                    import subprocess
-                    subprocess.run(["sudo", "-n", "/usr/sbin/poweroff"], check=False)
-                except Exception as e:
-                    log.error("Poweroff failed: %s", e)
+                time.sleep(1.2)
+                import subprocess
+                for cmd in (
+                    ["sudo", "-n", "/usr/sbin/shutdown", "-h", "now"],
+                    ["sudo", "-n", "/usr/sbin/poweroff"],
+                    ["sudo", "-n", "/usr/bin/systemctl", "poweroff"],
+                ):
+                    try:
+                        r = subprocess.run(cmd, capture_output=True, text=True, check=False)
+                        if r.returncode == 0:
+                            return
+                        log.error("Poweroff cmd %s failed (%d): %s", cmd, r.returncode, (r.stderr or r.stdout).strip())
+                    except Exception as e:
+                        log.error("Poweroff cmd %s error: %s", cmd, e)
             threading.Thread(target=_do_poweroff, name="MituPoweroff", daemon=True).start()
             return {"ok": True, "message": "Powering off Raspberry Pi safely..."}
         if action.startswith("expr:"):

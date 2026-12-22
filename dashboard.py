@@ -205,7 +205,7 @@ DASHBOARD_HTML = """<!doctype html>
             <button onclick="ctrl('promo_now')">Promo Now</button>
             <button id="btn-promo" onclick="ctrl('toggle_promo')">Promo: OFF</button>
             <button id="btn-wave" onclick="ctrl('toggle_wave')">Wave: ON</button>
-            <button class="danger" style="grid-column:span 3" onclick="confirmPoweroff()">⏻ Safe Power Off Pi</button>
+            <button class="danger" style="grid-column:span 3" onclick="confirmPoweroff(this)">⏻ Safe Power Off Pi</button>
           </div>
           <h2 style="margin-top:14px">Staff Quiz Backup Keypad</h2>
           <div class="btns">
@@ -322,7 +322,7 @@ DASHBOARD_HTML = """<!doctype html>
           <div class="kv"><span class="muted">Pi 4 CPU Temperature</span><strong id="d-temp">—</strong></div>
           <div class="kv"><span class="muted">Mitu Process RAM (RSS)</span><strong id="d-rss">—</strong></div>
           <div class="kv"><span class="muted">Service Uptime</span><strong id="d-up">—</strong></div>
-          <button class="danger" style="width:100%;margin-top:12px" onclick="confirmPoweroff()">⏻ Safe Power Off Raspberry Pi</button>
+          <button class="danger" style="width:100%;margin-top:12px" onclick="confirmPoweroff(this)">⏻ Safe Power Off Raspberry Pi</button>
         </div>
       </div>
     </section>
@@ -357,8 +357,19 @@ function openTab(name,btn){
 }
 function toggleLogScroll(){logScroll=!logScroll;$('btn-log-lock').textContent='Auto-Scroll: '+(logScroll?'ON':'OFF');}
 
-function confirmPoweroff(){
-  if(confirm('Safely shut down and power off the Raspberry Pi 4 now?')) ctrl('poweroff_pi');
+let _poArmed=false,_poTm=null;
+function confirmPoweroff(btn){
+  if(!_poArmed){
+    _poArmed=true;
+    if(btn){btn.dataset.orig=btn.textContent;btn.textContent='Tap again within 5s to POWER OFF Pi';}
+    toast('Tap Safe Power Off again within 5s to confirm',true);
+    clearTimeout(_poTm);
+    _poTm=setTimeout(()=>{_poArmed=false;if(btn&&btn.dataset.orig)btn.textContent=btn.dataset.orig;},5000);
+    return;
+  }
+  _poArmed=false;clearTimeout(_poTm);
+  if(btn&&btn.dataset.orig)btn.textContent=btn.dataset.orig;
+  ctrl('poweroff_pi');
 }
 async function ctrl(action){
   try{

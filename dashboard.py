@@ -462,7 +462,7 @@ async function poll(){
     const logs=d.recent_logs||[];
     if(logs.length){
       const box=$('log-box');
-      box.textContent=logs.join('\n');
+      box.textContent=logs.join(String.fromCharCode(10));
       if(logScroll)box.scrollTop=box.scrollHeight;
     }
 

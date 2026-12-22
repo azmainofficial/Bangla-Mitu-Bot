@@ -649,6 +649,7 @@ class AudioEngine:
         face_visible_fn: Optional[Callable[[], bool]] = None,
         keypad=None,
         on_partial: Optional[Callable[[str], None]] = None,
+        on_mic_level: Optional[Callable[[float], None]] = None,
     ) -> tuple[str, Optional[str], Optional[tuple]]:
         # The mic must never hear the background loop: fade it to true silence
         # after the echo delay, then resume once listening is over.
@@ -659,8 +660,11 @@ class AudioEngine:
                 face_visible_fn,
                 keypad,
                 on_partial=on_partial,
+                on_mic_level=on_mic_level,
             )
         finally:
+            if on_mic_level is not None:
+                on_mic_level(0.0)
             self._resume_music_after_listen()
 
     def _listen_utterance_body(
@@ -669,6 +673,7 @@ class AudioEngine:
         face_visible_fn: Optional[Callable[[], bool]] = None,
         keypad=None,
         on_partial: Optional[Callable[[str], None]] = None,
+        on_mic_level: Optional[Callable[[float], None]] = None,
     ) -> tuple[str, Optional[str], Optional[tuple]]:
         self.flush_and_reset()
         deadline = time.monotonic() + timeout_sec
@@ -708,6 +713,9 @@ class AudioEngine:
                 continue
 
             pcm16k = self._preprocess_chunk(raw)
+            if on_mic_level is not None and pcm16k.size:
+                rms = float(np.sqrt(np.mean(pcm16k * pcm16k)))
+                on_mic_level(min(1.0, rms * 14.0))
             vad_buf = np.concatenate([vad_buf, pcm16k])
 
             while len(vad_buf) >= win:

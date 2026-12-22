@@ -1,4 +1,4 @@
-"""Expressive cartoon eye renderer for Mitu Bot (480x320, cyan on black, no mouth/nose)."""
+"""Expressive cartoon eye renderer for Mitu Bot v2 (480x320, purple on white, eyebrows, blush, waveform & subtitles)."""
 
 import math
 import random
@@ -6,24 +6,45 @@ import time
 from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
-CYAN = (148, 62, 232)  # Purple primary eye color
+CYAN = (148, 62, 232)         # Purple primary eye color
 CYAN_OUTLINE = (98, 32, 168)
 BG = (255, 255, 255)
 CYAN_DIM = (115, 45, 185)
+TEAL = (0, 178, 196)
+BLUSH_PINK = (255, 168, 204)
+BLUSH_SOFT = (255, 205, 226)
+PILL_BG = (245, 238, 255)
+PILL_BORDER = (162, 92, 236)
+TEXT_DARK = (26, 20, 44)
 WHITE = (255, 255, 255)
 BLACK = (0, 0, 0)
-STAR_YELLOW = (255, 230, 60)
+STAR_YELLOW = (255, 220, 45)
 CONFETTI_COLORS = [
-    (0, 232, 255),
-    (255, 220, 40),
+    (148, 62, 232),
+    (0, 198, 224),
+    (255, 210, 40),
     (255, 90, 150),
-    (80, 255, 130),
+    (60, 215, 120),
     (255, 145, 40),
 ]
 
-VALID_STATES = ("idle", "attract", "greeting", "speaking", "listening", "thinking", "correct", "wrong", "bye")
+VALID_STATES = (
+    "idle",
+    "attract",
+    "greeting",
+    "speaking",
+    "listening",
+    "thinking",
+    "chat_thinking",
+    "excited",
+    "countdown",
+    "battle",
+    "correct",
+    "wrong",
+    "bye",
+)
 
 
 def _lerp(a: float, b: float, t: float) -> float:
@@ -46,24 +67,39 @@ class _EyePose:
     bot_lid_l: float = 0.0   # 0 = flat, >0 = happy curve up
     bot_lid_r: float = 0.0
     droop_angle: float = 0.0 # positive = sad outer droop
+    brow_lift_l: float = 0.0 # positive = raised eyebrow
+    brow_lift_r: float = 0.0
+    brow_tilt: float = 0.0   # positive = determined/angled inward, negative = worried/soft
+    blush: float = 0.0       # 0..1 pink cheek blush opacity
 
 
 class EyeFace:
-    """Renders Mitu Bot's two large cyan cartoon eyes (~150x180 each) on 480x320 black canvas."""
+    """Renders Mitu Bot's expressive purple cartoon eyes on 480x320 white canvas."""
 
     WIDTH = 480
     HEIGHT = 320
-    EYE_W = 148
-    EYE_H = 178
+    EYE_W = 144
+    EYE_H = 166
     LEFT_CX = 138
     RIGHT_CX = 342
-    BASE_CY = 160
+    BASE_CY = 152
 
-    def __init__(self, logo: Optional[Image.Image] = None) -> None:
+    def __init__(
+        self,
+        logo: Optional[Image.Image] = None,
+        font_regular: Optional[str] = None,
+    ) -> None:
         self.state = "idle"
         self.logo = logo
         self.state_t0 = time.monotonic()
-        self.transition_dur = 0.20  # 200ms smooth easing
+        self.transition_dur = 0.18
+
+        self._font_sub: Optional[ImageFont.FreeTypeFont] = None
+        if font_regular:
+            try:
+                self._font_sub = ImageFont.truetype(font_regular, 16)
+            except Exception:
+                self._font_sub = None
 
         self._cur = _EyePose()
         self._start = _EyePose()
@@ -75,8 +111,13 @@ class EyeFace:
         self._smooth_gx = 0.0
         self._smooth_gy = 0.0
 
-        # Audio loudness (0..1) for speaking bounce
+        # Audio loudness (0..1) for speaking bounce & live waveform
         self.loudness = 0.0
+        self._smooth_amp = 0.0
+
+        # 1-line Bangla subtitle pill state
+        self._subtitle_text = ""
+        self._subtitle_until = 0.0
 
         # Idle timers
         now = time.monotonic()
@@ -87,7 +128,7 @@ class EyeFace:
         self._idle_gy = 0.0
         self._sleepy_until = 0.0
 
-        # Confetti particles for 'correct' state
+        # Confetti particles for 'correct' / 'excited' states
         self._confetti: List[Tuple[float, float, float, float, Tuple[int, int, int], int]] = []
 
     def set_state(self, state: str) -> None:
@@ -97,7 +138,7 @@ class EyeFace:
         self.state = state
         self.state_t0 = now
         self._start = _EyePose(**self._cur.__dict__)
-        if state == "correct":
+        if state in ("correct", "excited"):
             self._spawn_confetti()
 
     def set_gaze(self, gx: float, gy: float) -> None:
@@ -106,6 +147,15 @@ class EyeFace:
 
     def set_loudness(self, amp: float) -> None:
         self.loudness = max(0.0, min(1.0, amp))
+
+    def set_subtitle(self, text: str, ttl: float = 4.0) -> None:
+        clean = " ".join((text or "").split()).strip()
+        self._subtitle_text = clean
+        self._subtitle_until = (time.monotonic() + ttl) if clean else 0.0
+
+    def clear_subtitle(self) -> None:
+        self._subtitle_text = ""
+        self._subtitle_until = 0.0
 
     def _spawn_confetti(self) -> None:
         self._confetti = []
@@ -141,7 +191,8 @@ class EyeFace:
                 p.top_lid_l = p.top_lid_r = 0.42
 
         elif self.state == "greeting":
-            # Pop open briefly then happy curved "^ ^"
+            p.blush = 1.0
+            p.brow_lift_l = p.brow_lift_r = 8.0
             if dt < 0.22:
                 p.scale_x = 1.08
                 p.scale_y = 1.10
@@ -151,12 +202,13 @@ class EyeFace:
                 p.bot_lid_l = p.bot_lid_r = 0.65
 
         elif self.state == "attract":
-            # Lively welcome: bounce, sway and alternate winks.
             bounce = abs(math.sin(dt * 4.2))
             p.scale_x = 1.06 + 0.06 * math.sin(dt * 5.0)
             p.scale_y = 1.04 + 0.10 * bounce
-            p.offset_x = 26.0 * math.sin(dt * 2.0)
+            p.offset_x = 24.0 * math.sin(dt * 2.0)
             p.offset_y = -10.0 * bounce
+            p.brow_lift_l = p.brow_lift_r = 6.0 + 4.0 * bounce
+            p.blush = 0.85
             wink = int(dt / 0.65) % 3
             if wink == 0:
                 p.bot_lid_l = p.bot_lid_r = 0.62
@@ -173,37 +225,61 @@ class EyeFace:
             p.scale_y = 1.0 - 0.08 * amp
             p.offset_y = -6.0 * amp
             p.bot_lid_l = p.bot_lid_r = 0.22 * amp
+            p.brow_lift_l = p.brow_lift_r = 5.0 * amp
+            p.blush = 0.45
 
         elif self.state == "listening":
             p.scale_x = 1.07
             p.scale_y = 1.09
-            p.offset_y = -4.0
+            p.offset_y = -5.0
+            p.brow_lift_l = p.brow_lift_r = 7.0
 
-        elif self.state == "thinking":
-            p.offset_x = 22.0 * math.sin(dt * 2.2)
-            p.offset_y = -18.0
-            p.top_lid_l = 0.20
-            p.top_lid_r = 0.08
+        elif self.state in ("thinking", "chat_thinking"):
+            p.offset_x = 20.0 * math.sin(dt * 2.4)
+            p.offset_y = -14.0
+            p.top_lid_l = 0.18
+            p.top_lid_r = 0.06
+            p.brow_lift_l = 2.0
+            p.brow_lift_r = 10.0
+            p.brow_tilt = -0.35
 
-        elif self.state == "correct":
+        elif self.state in ("correct", "excited"):
             bounce = abs(math.sin(dt * 7.5))
-            p.scale_x = 1.06
-            p.scale_y = 1.04
-            p.offset_y = -14.0 * bounce
+            p.scale_x = 1.07
+            p.scale_y = 1.05
+            p.offset_y = -13.0 * bounce
+            p.brow_lift_l = p.brow_lift_r = 10.0
+            p.blush = 1.0
+
+        elif self.state == "countdown":
+            p.scale_x = 1.04
+            p.scale_y = 0.96
+            p.brow_tilt = 0.55
+            p.brow_lift_l = p.brow_lift_r = -2.0
+
+        elif self.state == "battle":
+            pulse = math.sin(dt * 6.0)
+            p.scale_x = 1.08 + 0.03 * pulse
+            p.scale_y = 0.94
+            p.offset_y = -4.0
+            p.brow_tilt = 0.85
+            p.brow_lift_l = p.brow_lift_r = -3.0
 
         elif self.state == "wrong":
             if dt < 1.0:
-                # Droopy for 1s
                 p.top_lid_l = p.top_lid_r = 0.48
                 p.offset_y = 10.0
                 p.droop_angle = 1.0
+                p.brow_tilt = -0.75
             else:
-                # Encouraging wink
                 p.top_lid_l = 0.0
                 p.top_lid_r = 0.92
                 p.bot_lid_l = 0.45
+                p.blush = 0.6
 
         elif self.state == "bye":
+            p.blush = 0.9
+            p.brow_lift_l = p.brow_lift_r = 6.0
             if dt < 0.55:
                 p.top_lid_l = 0.0
                 p.top_lid_r = 0.92
@@ -222,6 +298,40 @@ class EyeFace:
             pts.append((cx + r * math.cos(ang), cy + r * math.sin(ang)))
         d.polygon(pts, fill=color)
 
+    def _draw_eyebrow(
+        self,
+        d: ImageDraw.ImageDraw,
+        cx: float,
+        ey_top: float,
+        ew: float,
+        lift: float,
+        tilt: float,
+        is_left: bool,
+    ) -> None:
+        half = ew * 0.34
+        y_mid = ey_top - 14.0 - lift
+        tilt_dy = tilt * 9.0
+        if is_left:
+            p0 = (cx - half, y_mid - tilt_dy * 0.6)
+            p1 = (cx + half, y_mid + tilt_dy)
+        else:
+            p0 = (cx - half, y_mid + tilt_dy)
+            p1 = (cx + half, y_mid - tilt_dy * 0.6)
+        d.line([p0, p1], fill=CYAN_OUTLINE, width=6)
+        # Round endcaps
+        for px, py in (p0, p1):
+            d.ellipse([px - 3, py - 3, px + 3, py + 3], fill=CYAN_OUTLINE)
+
+    def _draw_blush(self, d: ImageDraw.ImageDraw, cx: float, ey_bot: float, ew: float, blush: float, is_left: bool) -> None:
+        if blush < 0.08:
+            return
+        bx = cx - ew * 0.34 if is_left else cx + ew * 0.34
+        by = ey_bot + 4.0
+        rw = int(18 * (0.7 + 0.3 * blush))
+        rh = int(9 * (0.7 + 0.3 * blush))
+        col = BLUSH_PINK if blush > 0.65 else BLUSH_SOFT
+        d.ellipse([bx - rw, by - rh, bx + rw, by + rh], fill=col)
+
     def _draw_single_eye(
         self,
         d: ImageDraw.ImageDraw,
@@ -234,34 +344,33 @@ class EyeFace:
         droop: float,
         is_left: bool,
         star_mode: bool,
+        twinkle: float = 0.0,
     ) -> None:
         x0, y0 = cx - ew / 2, cy - eh / 2
         x1, y1 = cx + ew / 2, cy + eh / 2
         rad = int(min(ew, eh) * 0.34)
 
         if star_mode:
-            # Big glowing cyan outer shape + bright star eyes
             d.rounded_rectangle([x0, y0, x1, y1], radius=rad, fill=(242, 228, 255), outline=CYAN, width=5)
-            self._draw_star(d, cx, cy, min(ew, eh) * 0.42, min(ew, eh) * 0.19, CYAN)
+            self._draw_star(d, cx, cy, min(ew, eh) * (0.40 + 0.03 * twinkle), min(ew, eh) * 0.19, CYAN)
             self._draw_star(d, cx, cy, min(ew, eh) * 0.20, min(ew, eh) * 0.09, WHITE)
             return
 
-        # Main big rounded cyan eye
+        # Main big rounded purple eye
         d.rounded_rectangle([x0, y0, x1, y1], radius=rad, fill=CYAN, outline=CYAN_OUTLINE, width=3)
 
-        # White sparkle highlights (upper-right primary + smaller secondary)
-        sp_r1 = max(7, int(ew * 0.12))
-        sp_r2 = max(4, int(ew * 0.055))
+        # Animated white sparkle highlights (upper-right primary + smaller secondary)
+        sp_r1 = max(7, int(ew * (0.118 + 0.012 * twinkle)))
+        sp_r2 = max(4, int(ew * (0.052 + 0.008 * twinkle)))
         s1x, s1y = cx + ew * 0.19, cy - eh * 0.22
         s2x, s2y = cx + ew * 0.06, cy - eh * 0.06
         d.ellipse([s1x - sp_r1, s1y - sp_r1, s1x + sp_r1, s1y + sp_r1], fill=WHITE)
         d.ellipse([s2x - sp_r2, s2y - sp_r2, s2x + sp_r2, s2y + sp_r2], fill=WHITE)
 
-        # Thick top eyelid (black mask)
+        # Top eyelid mask
         if top_lid > 0.02:
             lid_h = eh * min(0.96, top_lid)
             if droop > 0.1:
-                # Slanted sad eyelid drooping outward
                 inner_y = y0 + lid_h * 0.45
                 outer_y = y0 + lid_h * 1.15
                 if is_left:
@@ -278,14 +387,52 @@ class EyeFace:
             d.ellipse([x0 - ew * 0.14, arch_top, x1 + ew * 0.14, y1 + eh * 0.55], fill=BG)
             d.rectangle([x0 - 6, y1 - 2, x1 + 6, y1 + eh * 0.6], fill=BG)
 
+    def _draw_waveform(self, d: ImageDraw.ImageDraw, now: float, y_center: int) -> None:
+        bars = 13
+        bar_w = 8
+        gap = 6
+        total_w = bars * bar_w + (bars - 1) * gap
+        x_start = (self.WIDTH - total_w) // 2
+        amp = max(0.14, self._smooth_amp)
+        is_listen = self.state == "listening"
+        for i in range(bars):
+            dist = abs(i - (bars - 1) / 2.0) / ((bars - 1) / 2.0)
+            env = max(0.25, 1.0 - 0.72 * dist * dist)
+            wave = 0.55 + 0.45 * math.sin(now * (10.0 if is_listen else 13.0) + i * 0.85)
+            h = max(4, int(24 * amp * env * wave))
+            x0 = x_start + i * (bar_w + gap)
+            col = TEAL if (is_listen and i % 2 == 0) else CYAN
+            d.rounded_rectangle([x0, y_center - h // 2, x0 + bar_w, y_center + h // 2], radius=3, fill=col)
+
+    def _draw_subtitle_pill(self, d: ImageDraw.ImageDraw, text: str) -> None:
+        if not text or self._font_sub is None:
+            return
+        max_w = self.WIDTH - 48
+        disp = text
+        bbox = d.textbbox((0, 0), disp, font=self._font_sub)
+        if (bbox[2] - bbox[0]) > max_w:
+            while len(disp) > 4:
+                disp = disp[:-1]
+                bbox = d.textbbox((0, 0), disp + "…", font=self._font_sub)
+                if (bbox[2] - bbox[0]) <= max_w:
+                    disp = disp + "…"
+                    break
+        tw = bbox[2] - bbox[0]
+        th = bbox[3] - bbox[1]
+        pw = min(self.WIDTH - 24, tw + 28)
+        px0 = (self.WIDTH - pw) // 2
+        py0 = self.HEIGHT - 38
+        py1 = self.HEIGHT - 8
+        d.rounded_rectangle([px0, py0, px0 + pw, py1], radius=14, fill=PILL_BG, outline=PILL_BORDER, width=2)
+        d.text(((self.WIDTH - tw) // 2, py0 + max(2, (py1 - py0 - th) // 2 - 2)), disp, fill=TEXT_DARK, font=self._font_sub)
+
     def render(self, now: float | None = None) -> Image.Image:
         if now is None:
             now = time.monotonic()
 
         target = self._compute_target(now)
         alpha = _ease_out_cubic((now - self.state_t0) / self.transition_dur)
-        # Smoothly approach target every frame
-        k = max(0.28, alpha)
+        k = max(0.30, alpha)
         for field in self._cur.__dict__:
             v0 = getattr(self._cur, field)
             vt = getattr(target, field)
@@ -293,6 +440,7 @@ class EyeFace:
 
         self._smooth_gx = _lerp(self._smooth_gx, self.gaze_x * 16.0, 0.25)
         self._smooth_gy = _lerp(self._smooth_gy, self.gaze_y * 10.0, 0.25)
+        self._smooth_amp = _lerp(self._smooth_amp, self.loudness, 0.35)
 
         img = Image.new("RGB", (self.WIDTH, self.HEIGHT), BG)
         d = ImageDraw.Draw(img)
@@ -301,62 +449,90 @@ class EyeFace:
         eh = self.EYE_H * self._cur.scale_y
         ox = self._cur.offset_x + self._smooth_gx
         oy = self._cur.offset_y + self._smooth_gy
-        star_mode = self.state == "correct"
+        star_mode = self.state in ("correct", "excited")
+        twinkle = 0.5 + 0.5 * math.sin(now * 3.8)
 
+        lcx, rcx = self.LEFT_CX + ox, self.RIGHT_CX + ox
+        cy = self.BASE_CY + oy
+
+        # Blush sits slightly below/outside each eye
+        self._draw_blush(d, lcx, cy + eh / 2, ew, self._cur.blush, True)
+        self._draw_blush(d, rcx, cy + eh / 2, ew, self._cur.blush, False)
+
+        # Eyes
         self._draw_single_eye(
-            d, self.LEFT_CX + ox, self.BASE_CY + oy, ew, eh,
-            self._cur.top_lid_l, self._cur.bot_lid_l, self._cur.droop_angle, True, star_mode,
+            d, lcx, cy, ew, eh,
+            self._cur.top_lid_l, self._cur.bot_lid_l, self._cur.droop_angle, True, star_mode, twinkle,
         )
         self._draw_single_eye(
-            d, self.RIGHT_CX + ox, self.BASE_CY + oy, ew, eh,
-            self._cur.top_lid_r, self._cur.bot_lid_r, self._cur.droop_angle, False, star_mode,
+            d, rcx, cy, ew, eh,
+            self._cur.top_lid_r, self._cur.bot_lid_r, self._cur.droop_angle, False, star_mode, twinkle,
         )
 
-        # Listening: pulsing cyan ring around the screen edge
+        # Expressive eyebrows
+        self._draw_eyebrow(d, lcx, cy - eh / 2, ew, self._cur.brow_lift_l, self._cur.brow_tilt, True)
+        self._draw_eyebrow(d, rcx, cy - eh / 2, ew, self._cur.brow_lift_r, self._cur.brow_tilt, False)
+
+        # Listening: pulsing purple/teal border ring
         if self.state == "listening":
             pulse = 0.5 + 0.5 * math.sin((now - self.state_t0) * 6.5)
-            w_ring = int(4 + 6 * pulse)
-            col = (int(120 + 60 * pulse), int(40 + 35 * pulse), int(200 + 55 * pulse))
+            w_ring = int(4 + 5 * pulse)
+            col = (int(90 + 60 * pulse), int(60 + 80 * pulse), int(215 + 40 * pulse))
             d.rounded_rectangle([3, 3, self.WIDTH - 4, self.HEIGHT - 4], radius=16, outline=col, width=w_ring)
 
-        # Attract: warm pulsing ring to pull visitors in.
-        if self.state == "attract":
+        # Battle: energetic purple + teal split border
+        elif self.state == "battle":
+            d.rounded_rectangle([3, 3, self.WIDTH // 2, self.HEIGHT - 4], radius=16, outline=CYAN, width=5)
+            d.rounded_rectangle([self.WIDTH // 2, 3, self.WIDTH - 4, self.HEIGHT - 4], radius=16, outline=TEAL, width=5)
+
+        # Attract: warm pulsing ring
+        elif self.state == "attract":
             pulse = 0.5 + 0.5 * math.sin((now - self.state_t0) * 7.0)
             col = (255, int(175 + 55 * pulse), int(30 + 45 * pulse))
-            d.rounded_rectangle(
-                [3, 3, self.WIDTH - 4, self.HEIGHT - 4],
-                radius=18,
-                outline=col,
-                width=3 + int(2 * pulse),
-            )
+            d.rounded_rectangle([3, 3, self.WIDTH - 4, self.HEIGHT - 4], radius=18, outline=col, width=3 + int(2 * pulse))
 
-        # Correct: falling confetti
-        if self.state == "correct" and self._confetti:
+        # Chat thinking: 3 pulsing dots below eyes
+        if self.state == "chat_thinking":
+            for i in range(3):
+                phase = 0.5 + 0.5 * math.sin(now * 6.0 - i * 1.1)
+                r = int(5 + 4 * phase)
+                dx = self.WIDTH // 2 + (i - 1) * 26
+                dy = 278 - int(4 * phase)
+                d.ellipse([dx - r, dy - r, dx + r, dy + r], fill=CYAN if i != 1 else TEAL)
+
+        # Confetti for correct / excited
+        if self.state in ("correct", "excited") and self._confetti:
             dt_c = now - self.state_t0
             for x0, y0, vx, vy, col, sz in self._confetti:
-                cx = (x0 + vx * dt_c) % self.WIDTH
-                cy = (y0 + vy * dt_c) % (self.HEIGHT + 20)
-                d.rectangle([cx - sz, cy - sz // 2, cx + sz, cy + sz // 2], fill=col)
+                cx_p = (x0 + vx * dt_c) % self.WIDTH
+                cy_p = (y0 + vy * dt_c) % (self.HEIGHT + 20)
+                d.rectangle([cx_p - sz, cy_p - sz // 2, cx_p + sz, cy_p + sz // 2], fill=col)
+
+        # Subtitle pill & live audio waveform at bottom
+        has_sub = bool(self._subtitle_text and now < self._subtitle_until and self._font_sub is not None)
+        if self.state in ("listening", "speaking"):
+            self._draw_waveform(d, now, y_center=264 if has_sub else 292)
+        if has_sub:
+            self._draw_subtitle_pill(d, self._subtitle_text)
 
         # Small transparent logo in the bottom-right corner while idle.
-        # Kept below the eyes (eyes end near y=250) so it never covers them.
-        if self.state == "idle" and self.logo is not None:
+        if self.state == "idle" and self.logo is not None and not has_sub:
             lw, lh = self.logo.size
             img.paste(self.logo, (self.WIDTH - lw - 10, self.HEIGHT - lh - 6), self.logo)
 
         return img
 
     def draw_mini_strip(self, d: ImageDraw.ImageDraw, now: float | None = None) -> None:
-        """Draw compact 80px-tall eye strip at top of quiz screen."""
+        """Draw compact 78px-tall eye strip at top of quiz screen."""
         if now is None:
             now = time.monotonic()
         d.rectangle([0, 0, self.WIDTH, 78], fill=BG)
-        mini_w, mini_h = 56, 52
+        mini_w, mini_h = 54, 50
         cy = 40
         blink = (int(now * 2) % 9 == 0) and ((now * 2) % 1.0 < 0.18)
         top_lid = 0.9 if blink else 0.0
-        bot_lid = 0.55 if self.state in ("greeting", "correct", "bye") else 0.0
-        star = self.state == "correct"
+        bot_lid = 0.55 if self.state in ("greeting", "correct", "excited", "bye") else 0.0
+        star = self.state in ("correct", "excited")
         self._draw_single_eye(d, 190 + self._smooth_gx * 0.4, cy, mini_w, mini_h, top_lid, bot_lid, 0.0, True, star)
         self._draw_single_eye(d, 290 + self._smooth_gx * 0.4, cy, mini_w, mini_h, top_lid, bot_lid, 0.0, False, star)
         d.line([(12, 78), (self.WIDTH - 12, 78)], fill=(215, 192, 245), width=2)

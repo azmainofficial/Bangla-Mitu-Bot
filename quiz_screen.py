@@ -1,29 +1,36 @@
-"""Quiz question and reveal screen renderer for Mitu Bot (480x320)."""
+"""Quiz question, 10s countdown ring, 2P battle header, score & leaderboard renderer for Mitu Bot v2 (480x320)."""
 
 import math
 import random
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from PIL import Image, ImageDraw, ImageFont
 
-from face import BLACK, CONFETTI_COLORS, CYAN, WHITE, EyeFace
+from face import BLACK, CONFETTI_COLORS, CYAN, CYAN_OUTLINE, TEAL, WHITE, EyeFace
 
 ROOT = Path(__file__).resolve().parent
 IMAGES_DIR = ROOT / "assets" / "images"
 
 BANGLA_DIGITS = ["১", "২", "৩", "৪", "৫", "৬", "৭", "৮", "৯"]
+_TO_BN = str.maketrans("0123456789", "০১২৩৪৫৬৭৮৯")
 
 BG = (255, 255, 255)
 TEXT_DARK = (18, 28, 42)
-CARD_BG = (232, 247, 252)
-CARD_BORDER = (0, 170, 210)
+CARD_BG = (239, 246, 255)
+CARD_BORDER = (132, 84, 224)
 GREEN_BG = (22, 165, 78)
 GREEN_BORDER = (110, 255, 160)
 RED_BG = (195, 45, 55)
 RED_BORDER = (255, 130, 140)
-YELLOW = (255, 225, 55)
+AMBER = (235, 145, 18)
+YELLOW = (255, 212, 45)
+GOLD_OUTLINE = (188, 122, 0)
+
+
+def _bn_num(n: int) -> str:
+    return str(int(n)).translate(_TO_BN)
 
 
 class QuizScreen:
@@ -43,6 +50,7 @@ class QuizScreen:
         self.font_opt = ImageFont.truetype(font_bold, 19)
         self.font_num = ImageFont.truetype(font_bold, 22)
         self.font_small = ImageFont.truetype(font_regular, 17)
+        self.font_tiny = ImageFont.truetype(font_bold, 15)
         self._img_cache: Dict[str, Image.Image] = {}
         rng = random.Random(2026)
         self._score_confetti = [
@@ -53,7 +61,7 @@ class QuizScreen:
                 rng.choice(CONFETTI_COLORS),
                 rng.randint(4, 7),
             )
-            for _ in range(30)
+            for _ in range(32)
         ]
         self._score_t0 = time.monotonic()
         self._last_score: Optional[int] = None
@@ -98,10 +106,8 @@ class QuizScreen:
     def _draw_apple(self, d: ImageDraw.ImageDraw, cx: int, cy: int, r: int = 16, highlight: bool = False, num_label: str = "") -> None:
         if highlight:
             d.ellipse([cx - r - 5, cy - r - 5, cx + r + 5, cy + r + 5], outline=(255, 150, 0), width=3)
-        # Stem + leaf
         d.line([(cx, cy - r - 5), (cx + 2, cy - r + 2)], fill=(135, 85, 40), width=3)
         d.ellipse([cx + 1, cy - r - 6, cx + 12, cy - r + 1], fill=(65, 200, 85))
-        # Red apple body
         d.ellipse([cx - r, cy - r + 2, cx + r, cy + r + 2], fill=(235, 45, 55), outline=(140, 15, 25), width=2)
         d.ellipse([cx - r + 4, cy - r + 5, cx - r + 10, cy - r + 11], fill=(255, 175, 175))
         if num_label:
@@ -132,6 +138,69 @@ class QuizScreen:
         if num_label:
             d.text((cx - 5, cy - 8), num_label, fill=TEXT_DARK, font=self.font_small)
 
+    def _draw_trophy(self, d: ImageDraw.ImageDraw, cx: int, cy: int) -> None:
+        # Compact golden trophy cup for perfect 3/3 score & leaderboard header
+        d.arc([cx - 22, cy - 16, cx - 8, cy + 2], start=90, end=270, fill=GOLD_OUTLINE, width=3)
+        d.arc([cx + 8, cy - 16, cx + 22, cy + 2], start=270, end=90, fill=GOLD_OUTLINE, width=3)
+        d.polygon([(cx - 14, cy - 18), (cx + 14, cy - 18), (cx + 10, cy + 4), (cx - 10, cy + 4)], fill=YELLOW, outline=GOLD_OUTLINE)
+        d.rectangle([cx - 4, cy + 4, cx + 4, cy + 13], fill=GOLD_OUTLINE)
+        d.rounded_rectangle([cx - 13, cy + 12, cx + 13, cy + 19], radius=3, fill=YELLOW, outline=GOLD_OUTLINE, width=2)
+
+    def _draw_countdown_ring(
+        self,
+        d: ImageDraw.ImageDraw,
+        elapsed: float,
+        timeout: float,
+        now: float,
+    ) -> None:
+        """Draw smooth circular countdown ring (default 10s) in top-right of mini strip."""
+        total = max(1.0, float(timeout))
+        rem = max(0.0, total - max(0.0, float(elapsed)))
+        frac = rem / total
+        sec_int = int(math.ceil(rem))
+
+        cx, cy, r = 434, 39, 25
+        if rem <= 2.5:
+            col = RED_BG
+            pulse = 1 if int(now * 6) % 2 == 0 else 0
+            r += pulse
+        elif rem <= 5.0:
+            col = AMBER
+        else:
+            col = CYAN
+
+        # Background track circle
+        d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(246, 242, 255), outline=(222, 214, 240), width=5)
+
+        # Remaining arc (clockwise from 12 o'clock = -90 deg)
+        if frac > 0.01:
+            end_deg = -90.0 + 360.0 * frac
+            d.arc([cx - r, cy - r, cx + r, cy + r], start=-90.0, end=end_deg, fill=col, width=5)
+
+        lbl = _bn_num(sec_int)
+        bbox = d.textbbox((0, 0), lbl, font=self.font_opt)
+        tw = bbox[2] - bbox[0]
+        th = bbox[3] - bbox[1]
+        d.text((cx - tw // 2, cy - th // 2 - 2), lbl, fill=col, font=self.font_opt)
+
+    def _draw_battle_header(self, d: ImageDraw.ImageDraw, p1: int, p2: int, active_player: int) -> None:
+        """Draw Team 1 (Purple) vs Team 2 (Teal) split badges on left & right of mini eye strip."""
+        # Team 1 badge (left)
+        w1 = 4 if active_player == 1 else 2
+        bg1 = (240, 226, 255) if active_player == 1 else (248, 246, 252)
+        d.rounded_rectangle([10, 12, 134, 66], radius=12, fill=bg1, outline=CYAN, width=w1)
+        d.text((22, 16), f"দল ১: {_bn_num(p1)}", fill=CYAN_OUTLINE, font=self.font_opt)
+        if active_player == 1:
+            d.text((22, 42), "তোমার পালা", fill=CYAN, font=self.font_tiny)
+
+        # Team 2 badge (right)
+        w2 = 4 if active_player == 2 else 2
+        bg2 = (224, 249, 252) if active_player == 2 else (245, 251, 252)
+        d.rounded_rectangle([346, 12, 470, 66], radius=12, fill=bg2, outline=TEAL, width=w2)
+        d.text((358, 16), f"দল ২: {_bn_num(p2)}", fill=(0, 118, 132), font=self.font_opt)
+        if active_player == 2:
+            d.text((358, 42), "তোমার পালা", fill=TEAL, font=self.font_tiny)
+
     def _draw_shape_panel(
         self,
         d: ImageDraw.ImageDraw,
@@ -140,7 +209,7 @@ class QuizScreen:
         reveal_progress: float = -1.0,
     ) -> None:
         x0, y0, x1, y1 = box
-        d.rounded_rectangle([x0, y0, x1, y1], radius=12, fill=(240, 249, 255), outline=(0, 165, 205), width=2)
+        d.rounded_rectangle([x0, y0, x1, y1], radius=12, fill=(244, 241, 255), outline=CARD_BORDER, width=2)
         cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
         dtype = draw_spec.get("type")
 
@@ -148,12 +217,10 @@ class QuizScreen:
             sides = int(draw_spec.get("sides", 3))
             r = min(x1 - x0, y1 - y0) * 0.34
             pts = self._polygon_points(cx, cy + 4, r, sides)
-            d.polygon(pts, fill=(195, 240, 252), outline=CYAN, width=4)
-            # Optional side label (e.g. "৫")
+            d.polygon(pts, fill=(224, 210, 252), outline=CYAN, width=4)
             lbl = draw_spec.get("label")
             if lbl:
                 d.text((cx - 6, y0 + 6), str(lbl), fill=(210, 95, 0), font=self.font_opt)
-            # Reveal: trace each side one by one in bright yellow/green
             if reveal_progress >= 0.0:
                 traced = min(sides, int(reveal_progress * sides) + 1)
                 for i in range(traced):
@@ -166,7 +233,6 @@ class QuizScreen:
 
         elif dtype == "count":
             n = int(draw_spec.get("n", 7))
-            # Arrange cleanly in 2 rows (4 on top, 3 on bottom for 7)
             top_n = (n + 1) // 2
             bot_n = n - top_n
             positions: List[Tuple[int, int]] = []
@@ -187,11 +253,10 @@ class QuizScreen:
                 render_item(d, ax, ay, r=15, highlight=is_hi, num_label=lbl)
 
     def _draw_answer_fallback(self, d: ImageDraw.ImageDraw, question: Dict[str, Any], correct_idx: int) -> None:
-        """Shown when a picture file is missing or unreadable: never crash, show the answer."""
         options = question.get("options", [])
         answer = str(options[correct_idx]) if 0 <= correct_idx < len(options) else ""
         x0, y0, x1, y1 = 40, 100, 440, 292
-        d.rounded_rectangle([x0, y0, x1, y1], radius=18, fill=(240, 249, 255), outline=GREEN_BG, width=4)
+        d.rounded_rectangle([x0, y0, x1, y1], radius=18, fill=(244, 241, 255), outline=GREEN_BG, width=4)
         d.text((x0 + 20, y0 + 14), "সঠিক উত্তর", fill=(0, 135, 70), font=self.font_small)
         if answer:
             lines = self._wrap_text(d, answer, self.font_q, x1 - x0 - 40)
@@ -211,6 +276,10 @@ class QuizScreen:
         reveal: bool = False,
         reveal_elapsed: float = 0.0,
         now: Optional[float] = None,
+        listen_elapsed: Optional[float] = None,
+        listen_timeout: float = 10.0,
+        question_elapsed: float = 1.0,
+        battle_scores: Optional[Tuple[int, int, int]] = None,
     ) -> Image.Image:
         if now is None:
             now = time.monotonic()
@@ -218,8 +287,14 @@ class QuizScreen:
         img = Image.new("RGB", (self.WIDTH, self.HEIGHT), BG)
         d = ImageDraw.Draw(img)
 
-        # 1. Top 80px eye strip
+        # 1. Top 78px eye strip (+ optional 2P battle badges or 10s countdown ring)
         self.face.draw_mini_strip(d, now)
+        if battle_scores is not None:
+            self._draw_battle_header(d, battle_scores[0], battle_scores[1], battle_scores[2])
+        elif listen_elapsed is not None and not reveal:
+            self._draw_countdown_ring(d, listen_elapsed, listen_timeout, now)
+        elif self.logo is not None:
+            img.paste(self.logo, (10, 14), self.logo)
 
         # 2. Question text wrapped cleanly
         q_lines = self._wrap_text(d, question["q"], self.font_q, self.WIDTH - 28)
@@ -231,14 +306,18 @@ class QuizScreen:
         has_draw = "draw" in question and question["draw"] is not None
         correct_idx = int(question["answer"])
 
+        # Smooth slide-in easing during first 0.25s of a new question
+        slide_t = max(0.0, min(1.0, question_elapsed / 0.25))
+        slide_dx = int(34 * ((1.0 - slide_t) ** 3))
+
         # 3. Layout: if drawn shape exists, left side = shape panel, right side = 3 answer cards
         if has_draw:
             shape_box = (12, 144, 212, 308)
             rev_prog = min(1.0, reveal_elapsed / 2.0) if reveal else -1.0
             self._draw_shape_panel(d, question["draw"], shape_box, reveal_progress=rev_prog)
-            card_x0, card_x1 = 224, 468
+            card_x0, card_x1 = 224 + slide_dx, 468 + slide_dx
         else:
-            card_x0, card_x1 = 20, 460
+            card_x0, card_x1 = 20 + slide_dx, 460 + slide_dx
 
         # 4. Three large numbered answer cards (১, ২, ৩)
         options = question.get("options", [])
@@ -249,7 +328,6 @@ class QuizScreen:
             cy0 = start_y + idx * (card_h + card_gap)
             cy1 = cy0 + card_h
 
-            # Chosen card squash animation during first 0.2s of reveal
             squash = 0
             if reveal and chosen_idx == idx and reveal_elapsed < 0.22:
                 squash = int(4 * math.sin((reveal_elapsed / 0.22) * math.pi))
@@ -268,7 +346,6 @@ class QuizScreen:
                 outline=border,
                 width=3,
             )
-            # Number badge
             bx0 = card_x0 + 10 + squash
             by0 = cy0 + 8 + squash
             is_colored = reveal and (idx == correct_idx or chosen_idx == idx)
@@ -276,12 +353,11 @@ class QuizScreen:
             d.text((bx0 + 9, by0 + 1), BANGLA_DIGITS[idx], fill=TEXT_DARK if is_colored else WHITE, font=self.font_num)
             d.text((bx0 + 40, cy0 + 9 + squash), str(opt), fill=WHITE if is_colored else TEXT_DARK, font=self.font_opt)
 
-        # 5. Picture reveal pop-in with overshoot (after 0.65s so green/red card flash is seen first!)
+        # 5. Picture reveal pop-in with overshoot
         if reveal and question.get("image") and reveal_elapsed >= 0.65:
             pic = self._load_picture(question["image"])
             if pic is not None:
                 t_pop = min(1.0, (reveal_elapsed - 0.65) / 0.28)
-                # Overshoot ease: 0.5 -> 1.08 -> 1.0
                 if t_pop < 0.7:
                     scale = 0.5 + (1.08 - 0.5) * (t_pop / 0.7)
                 else:
@@ -291,7 +367,6 @@ class QuizScreen:
                 resized = pic.resize((pw, ph), Image.Resampling.BILINEAR)
                 px = (self.WIDTH - pw) // 2
                 py = 82 + (236 - ph) // 2
-                # Dark backdrop + glowing frame
                 d.rounded_rectangle([px - 6, py - 6, px + pw + 6, py + ph + 6], radius=14, fill=BG, outline=GREEN_BG, width=4)
                 img.paste(resized, (px, py))
             else:
@@ -300,7 +375,7 @@ class QuizScreen:
         return img
 
     def render_score(self, score: int, now: Optional[float] = None) -> Image.Image:
-        """Score screen with logo, three stars and confetti for a perfect round."""
+        """Score screen with logo, trophy (for 3/3), three stars and confetti."""
         if now is None:
             now = time.monotonic()
         score = max(0, min(3, int(score)))
@@ -308,7 +383,7 @@ class QuizScreen:
             self._last_score = score
             self._score_t0 = now
 
-        img = Image.new("RGB", (self.WIDTH, self.HEIGHT), (247, 251, 253))
+        img = Image.new("RGB", (self.WIDTH, self.HEIGHT), (249, 247, 255))
         d = ImageDraw.Draw(img)
         self.face.draw_mini_strip(d, now)
 
@@ -317,14 +392,18 @@ class QuizScreen:
 
         title = "তোমার স্কোর"
         bbox = d.textbbox((0, 0), title, font=self.font_q)
-        d.text(((self.WIDTH - (bbox[2] - bbox[0])) // 2, 86), title, fill=TEXT_DARK, font=self.font_q)
+        d.text(((self.WIDTH - (bbox[2] - bbox[0])) // 2, 88), title, fill=TEXT_DARK, font=self.font_q)
+
+        if score == 3:
+            self._draw_trophy(d, 434, 40)
 
         for idx in range(3):
             cx = self.WIDTH // 2 + (idx - 1) * 112
             if idx < score:
-                self._draw_star(d, cx, 164, r=30)
+                bounce = int(4 * abs(math.sin((now - self._score_t0) * 4.5 + idx))) if score >= 2 else 0
+                self._draw_star(d, cx, 166 - bounce, r=30)
             else:
-                self._draw_star(d, cx, 164, r=30, fill=(228, 235, 241), outline=(155, 172, 184), shine=False)
+                self._draw_star(d, cx, 166, r=30, fill=(228, 235, 241), outline=(155, 172, 184), shine=False)
 
         earned = BANGLA_DIGITS[score - 1] if score > 0 else "০"
         msg = f"তিনটি প্রশ্নের মধ্যে {earned}টি সঠিক"
@@ -333,13 +412,56 @@ class QuizScreen:
         if (bbox[2] - bbox[0]) > self.WIDTH - 30:
             font = self.font_small
             bbox = d.textbbox((0, 0), msg, font=font)
-        d.text(((self.WIDTH - (bbox[2] - bbox[0])) // 2, 214), msg, fill=TEXT_DARK, font=font)
+        d.text(((self.WIDTH - (bbox[2] - bbox[0])) // 2, 220), msg, fill=TEXT_DARK, font=font)
 
         if score == 3:
             dt = now - self._score_t0
             for idx, (x0, y0, vy, col, sz) in enumerate(self._score_confetti):
-                cx = x0 + 10 * math.sin(dt * 1.5 + idx)
-                cy = (y0 + vy * dt) % (self.HEIGHT + 24) - 12
-                d.rectangle([cx - sz, cy - sz // 2, cx + sz, cy + sz // 2], fill=col)
+                cx_p = x0 + 10 * math.sin(dt * 1.5 + idx)
+                cy_p = (y0 + vy * dt) % (self.HEIGHT + 24) - 12
+                d.rectangle([cx_p - sz, cy_p - sz // 2, cx_p + sz, cy_p + sz // 2], fill=col)
 
+        return img
+
+    def render_leaderboard(
+        self,
+        entries: Sequence[Tuple[str, int]],
+        now: Optional[float] = None,
+    ) -> Image.Image:
+        """Top-5 daily exhibition leaderboard screen."""
+        if now is None:
+            now = time.monotonic()
+
+        img = Image.new("RGB", (self.WIDTH, self.HEIGHT), (249, 247, 255))
+        d = ImageDraw.Draw(img)
+        self.face.draw_mini_strip(d, now)
+        if self.logo is not None:
+            img.paste(self.logo, (10, 12), self.logo)
+        self._draw_trophy(d, 434, 40)
+
+        header = "আজকের সেরা স্কোর"
+        bbox = d.textbbox((0, 0), header, font=self.font_q)
+        d.text(((self.WIDTH - (bbox[2] - bbox[0])) // 2, 84), header, fill=CYAN_OUTLINE, font=self.font_q)
+
+        shown = list(entries)[:5]
+        if not shown:
+            empty_msg = "আজকের প্রথম চ্যাম্পিয়ন হও তুমি!"
+            eb = d.textbbox((0, 0), empty_msg, font=self.font_opt)
+            d.text(((self.WIDTH - (eb[2] - eb[0])) // 2, 168), empty_msg, fill=TEXT_DARK, font=self.font_opt)
+        else:
+            y = 118
+            for idx, (label, sc) in enumerate(shown):
+                bg = (242, 232, 255) if idx == 0 else WHITE
+                d.rounded_rectangle([28, y, 452, y + 31], radius=9, fill=bg, outline=CARD_BORDER, width=2)
+                d.ellipse([36, y + 4, 60, y + 28], fill=CYAN if idx == 0 else TEAL)
+                d.text((43, y + 4), BANGLA_DIGITS[idx], fill=WHITE, font=self.font_tiny)
+                d.text((70, y + 5), str(label), fill=TEXT_DARK, font=self.font_small)
+                sc_txt = f"{_bn_num(sc)} / ৩"
+                sb = d.textbbox((0, 0), sc_txt, font=self.font_small)
+                d.text((440 - (sb[2] - sb[0]), y + 5), sc_txt, fill=CYAN_OUTLINE, font=self.font_small)
+                y += 35
+
+        cta = "তুমি কি এদের হারাতে পারবে?"
+        cb = d.textbbox((0, 0), cta, font=self.font_small)
+        d.text(((self.WIDTH - (cb[2] - cb[0])) // 2, 294), cta, fill=TEAL, font=self.font_small)
         return img

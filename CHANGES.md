@@ -177,3 +177,10 @@ Filesystem      Size  Used Avail Use% Mounted on
 - Benchmarked on 30 unseen Bangla paraphrases and 20 out-of-scope distractors: **28/30 (93.3%)** top-1 accuracy and **0/20 (0%)** false positives in **~46–54 ms** avg latency.
 - Extended `generate_voice.py` (resumable manifest) and generated all 210 voice WAVs + 121 offline number/time stitch WAVs in `assets/numbers/`.
 - Wired `MituBrain` into `main.py` (parallel 3-thread boot: `Models loaded in 7.6s`, `READY` in ~14s) and added `tests/test_brain_and_skills.py` (37/37 unit tests passing).
+
+## 2026-12-22 — Phase V2-3: Next-Gen UI, 10s Quiz Countdown Ring, Waveform & Subtitles
+- Upgraded `face.py`: added expressive animated eyebrows, pink cheek blush, animated sparkle glint, 4 new eye states (`chat_thinking`, `excited`, `countdown`, `battle`), live 13-bar purple/teal audio waveform (`listening`/`speaking`), and 1-line Bangla subtitle pill.
+- Upgraded `quiz_screen.py`: added smooth 10-second circular countdown ring (purple -> amber -> red with Bangla digits), slide-in question card transitions, 2-Player Battle split header, golden trophy on 3/3 score screen, and Top-5 daily leaderboard screen.
+- Updated `config.yaml`: `conversation.silence_timeout_sec: 10.0`, `display.fps_target: 28`.
+- Wired `on_mic_level` in `audio.py` and live partial subtitles, mic waveform, chat subtitles, and 10s countdown timer in `main.py`.
+- Benchmarked real `/dev/fb0` (with 19px left bezel padding): **43.9 fps** (face+waveform+subtitle), **34.6 fps** (quiz+10s countdown), **42.0 fps** (score+trophy+confetti); **40/40** unit tests pass (`tests/test_ui_v2.py`).

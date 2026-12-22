@@ -5,7 +5,7 @@ display:
   rotation: ROTATE_90
   font_regular: /usr/share/fonts/truetype/noto/NotoSansBengali-Regular.ttf
   font_bold: /usr/share/fonts/truetype/noto/NotoSansBengali-Bold.ttf
-  fps_target: 24
+  fps_target: 28
   logo: logo.png
   padding_left: 19
 audio:
@@ -33,7 +33,7 @@ vision:
   near_hold_sec: 1.0
 conversation:
   questions_per_round: 3
-  silence_timeout_sec: 6.0
+  silence_timeout_sec: 10.0
   cooldown_sec: 30.0
   attract_min_sec: 45
   attract_max_sec: 60

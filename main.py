@@ -175,6 +175,7 @@ class MituController:
         rng=None,
         brain: Optional[Any] = None,
         play_number_clips_fn: Optional[Callable[[Sequence[str]], None]] = None,
+        set_subtitle_fn: Optional[Callable[[str, float], None]] = None,
     ) -> None:
         self.script = script
         self.cfg = cfg
@@ -188,6 +189,7 @@ class MituController:
         self.rng = rng or random
         self.brain = brain
         self.play_number_clips = play_number_clips_fn
+        self.set_subtitle = set_subtitle_fn or (lambda _t, _ttl=4.0: None)
 
         ccfg = cfg.get("conversation", {})
         self.q_per_round = int(ccfg.get("questions_per_round", 3))
@@ -507,18 +509,21 @@ class MituController:
         if reply.kind == "skill_speech" and reply.number_clips and self.play_number_clips is not None:
             self.state = "CHAT"
             self.set_eye("speaking")
+            self.set_subtitle(reply.text, 5.0)
             self.play_number_clips(reply.number_clips)
             summary["chat_turns"] += 1
             return "chatted"
         if reply.kind == "kb" and reply.clip_id:
             self.state = "CHAT"
             self.set_eye("speaking")
+            self.set_subtitle(reply.text, 5.0)
             self.play_clip(reply.clip_id)
             summary["chat_turns"] += 1
             return "chatted"
         if allow_fallback and reply.clip_id:
             self.state = "CHAT"
             self.set_eye("speaking")
+            self.set_subtitle(reply.text, 5.0)
             self.play_clip(reply.clip_id)
             summary["chat_turns"] += 1
             return "chatted"
@@ -574,7 +579,8 @@ class MituRuntime:
         self._show_status("লোড হচ্ছে…", "Loading, please wait")
         log.info("Boot screen shown")
 
-        self.face = EyeFace(logo=self.logo_small)
+        font_reg = dcfg.get("font_regular", "/usr/share/fonts/truetype/noto/NotoSansBengali-Regular.ttf")
+        self.face = EyeFace(logo=self.logo_small, font_regular=font_reg)
         self.quiz_screen = QuizScreen(
             self.face,
             font_regular=dcfg.get("font_regular", "/usr/share/fonts/truetype/noto/NotoSansBengali-Regular.ttf"),
@@ -608,6 +614,9 @@ class MituRuntime:
         self._chosen_idx: Optional[int] = None
         self._reveal = False
         self._reveal_t0 = 0.0
+        self._question_t0 = 0.0
+        self._listen_t0: Optional[float] = None
+        self._listen_timeout = float(self.cfg.get("conversation", {}).get("silence_timeout_sec", 10.0))
         self._error_msg: Optional[Tuple[str, str]] = None
         self._error_img = None
         self._score_view: Optional[int] = None
@@ -625,6 +634,7 @@ class MituRuntime:
             show_score_fn=self._set_score_view,
             brain=self.brain,
             play_number_clips_fn=self._play_number_clips,
+            set_subtitle_fn=self.face.set_subtitle,
         )
 
     # ---------- status / error screens ----------
@@ -665,11 +675,14 @@ class MituRuntime:
     # ---------- callbacks used by the controller ----------
     def _set_quiz_view(self, q: Optional[Dict[str, Any]], chosen: Optional[int], reveal: bool) -> None:
         with self._ui_lock:
+            if q is not None and q is not self._active_q:
+                self._question_t0 = time.monotonic()
             self._active_q = q
             self._chosen_idx = chosen
             self._reveal = reveal
             if reveal:
                 self._reveal_t0 = time.monotonic()
+                self._listen_t0 = None
 
     def _set_score_view(self, score: Optional[int]) -> None:
         with self._ui_lock:
@@ -703,13 +716,21 @@ class MituRuntime:
 
     def _listen(self, timeout_sec: float):
         self._touch_heartbeat()
+        with self._ui_lock:
+            self._listen_t0 = time.monotonic()
+            self._listen_timeout = float(timeout_sec)
         try:
             return self.audio.listen_utterance(
                 timeout_sec=timeout_sec,
                 face_visible_fn=lambda: self.vision.has_face_recently(max_age=2.0),
                 keypad=self.keypad,
+                on_partial=lambda txt: self.face.set_subtitle(f"শুনলাম: {txt}", ttl=3.0),
+                on_mic_level=self.face.set_loudness,
             )
         finally:
+            with self._ui_lock:
+                self._listen_t0 = None
+            self.face.set_loudness(0.0)
             self._touch_heartbeat()
 
     # ---------- loops ----------
@@ -741,10 +762,22 @@ class MituRuntime:
                 chosen = self._chosen_idx
                 rev = self._reveal
                 rev_el = (t0 - self._reveal_t0) if rev else 0.0
+                q_el = (t0 - self._question_t0) if q is not None else 1.0
+                l_el = (t0 - self._listen_t0) if (self._listen_t0 is not None and not rev) else None
+                l_to = self._listen_timeout
                 err_img = self._error_img
                 score = self._score_view
             if q is not None:
-                img = self.quiz_screen.render_question(q, chosen_idx=chosen, reveal=rev, reveal_elapsed=rev_el, now=t0)
+                img = self.quiz_screen.render_question(
+                    q,
+                    chosen_idx=chosen,
+                    reveal=rev,
+                    reveal_elapsed=rev_el,
+                    now=t0,
+                    listen_elapsed=l_el,
+                    listen_timeout=l_to,
+                    question_elapsed=q_el,
+                )
             elif err_img is not None:
                 img = err_img
             elif score is not None:

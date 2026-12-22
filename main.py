@@ -27,7 +27,7 @@ from audio import AudioEngine
 from brain import DialogueState, MituBrain
 from dashboard import StaffDashboardServer
 from boot_screen import load_logo, render_status
-from face import EyeFace
+from face import EYE_THEMES, EyeFace, VALID_STATES
 from fb import Framebuffer
 from intents import match_answer, match_yes_no
 from keypad import StaffKeypad
@@ -43,6 +43,30 @@ logging.basicConfig(
     stream=sys.stdout,
 )
 log = logging.getLogger("mitu.main")
+
+
+class _DashLogBuffer(logging.Handler):
+    """Lightweight in-memory ring buffer for the offline Staff Dashboard Live Logs tab."""
+
+    def __init__(self, maxlen: int = 45) -> None:
+        super().__init__()
+        self._buf: List[str] = []
+        self._maxlen = maxlen
+        self._lock = threading.Lock()
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            msg = time.strftime("%H:%M:%S") + " " + self.format(record)
+            with self._lock:
+                self._buf.append(msg)
+                if len(self._buf) > self._maxlen:
+                    self._buf = self._buf[-self._maxlen:]
+        except Exception:
+            pass
+
+    def snapshot(self) -> List[str]:
+        with self._lock:
+            return list(self._buf)
 
 ROOT = Path(__file__).resolve().parent
 AUDIO_DIR = ROOT / "assets" / "audio"
@@ -815,6 +839,12 @@ class MituController:
             return "chatted"
         if reply.kind == "kb" and reply.clip_id:
             self.state = "CHAT"
+            if any(w in text for w in ("কিউট", "সুন্দর", "ভালোবাসি", "ভালো লাগে", "অসাধারণ", "দারুণ")):
+                self.set_eye("love")
+                self.sleep(0.45)
+            elif (reply.entry_id or "").startswith(("wro_", "tech_robot", "cj_robotics")) or "wro" in text.lower():
+                self.set_eye("cool")
+                self.sleep(0.45)
             self.set_eye("speaking")
             self.set_subtitle(reply.text, 5.0)
             self.play_clip(reply.clip_id)
@@ -826,6 +856,8 @@ class MituController:
                 if q_id is not None:
                     log.info("Queued unknown question #%d for Gemini sync: '%s'", q_id, text)
             self.state = "CHAT"
+            self.set_eye("confused")
+            self.sleep(0.45)
             self.set_eye("speaking")
             self.set_subtitle(reply.text, 5.0)
             self.play_clip(reply.clip_id)
@@ -884,7 +916,11 @@ class MituRuntime:
         log.info("Boot screen shown")
 
         font_reg = dcfg.get("font_regular", "/usr/share/fonts/truetype/noto/NotoSansBengali-Regular.ttf")
-        self.face = EyeFace(logo=self.logo_small, font_regular=font_reg)
+        eye_theme = str(self.cfg.get("display", {}).get("theme", "purple"))
+        self.face = EyeFace(logo=self.logo_small, font_regular=font_reg, theme=eye_theme)
+        self._log_ring = _DashLogBuffer(maxlen=45)
+        self._log_ring.setFormatter(logging.Formatter("[%(name)s] %(message)s"))
+        logging.getLogger().addHandler(self._log_ring)
         self.quiz_screen = QuizScreen(
             self.face,
             font_regular=dcfg.get("font_regular", "/usr/share/fonts/truetype/noto/NotoSansBengali-Regular.ttf"),
@@ -1105,6 +1141,15 @@ class MituRuntime:
                 "daily_cap": self.trainer.daily_cap,
                 "status": self.trainer.last_status,
             },
+            "theme": self.face.theme_name,
+            "eye_state": self.face.state,
+            "themes": [{"id": k, "label": v["label"], "hex": v["hex"]} for k, v in EYE_THEMES.items()],
+            "brain": {
+                "entries": len(self.brain.entries) if getattr(self, "brain", None) else 0,
+                "phrasings": len(self.brain.questions) if getattr(self, "brain", None) else 0,
+            },
+            "pending_questions": [q for _, q in self.storage.get_pending_unknowns(limit=12)],
+            "recent_logs": self._log_ring.snapshot() if hasattr(self, "_log_ring") else [],
         }
 
     def _dashboard_control(self, action: str) -> Dict[str, Any]:
@@ -1154,6 +1199,17 @@ class MituRuntime:
         if action == "toggle_trainer":
             self.trainer.enabled = not self.trainer.enabled
             return {"ok": True, "message": "Auto-Trainer ON" if self.trainer.enabled else "Auto-Trainer OFF"}
+        if action.startswith("set_theme:"):
+            key = self.face.set_theme(action.split(":", 1)[1])
+            self.cfg.setdefault("display", {})["theme"] = key
+            (ROOT / "config.yaml").write_text(yaml.safe_dump(self.cfg, allow_unicode=True, sort_keys=False), encoding="utf-8")
+            return {"ok": True, "message": f"Eye theme: {key}", "theme": key}
+        if action.startswith("expr:"):
+            st = action.split(":", 1)[1].strip()
+            if st in VALID_STATES:
+                self.face.set_state(st)
+                return {"ok": True, "message": f"Expression: {st}"}
+            return {"ok": False, "error": f"Unknown expression: {st}"}
         return {"ok": False, "error": f"Unknown action: {action}"}
 
     def _dashboard_tuning(self, body: Dict[str, Any]) -> Dict[str, Any]:

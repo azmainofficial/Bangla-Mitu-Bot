@@ -28,17 +28,23 @@ SFX_DIR = ROOT / "assets" / "sfx"
 MANIFEST_PATH = AUDIO_DIR / ".manifest.json"
 
 # Tune RATE and PITCH here after listening on the real speaker
-VOICE = "bn-BD-NabanitaNeural"
-RATE = "-6%"
+VOICE = "bn-IN-TanishaaNeural"
+RATE = "+0%"
 PITCH = "+0Hz"
 TARGET_SR = 22050
 
 # TTS-only pronunciation fixes. Displayed script text is never changed; these
 # substitutions only affect the text sent to edge-tts and the clip hash.
-# "আমি মিতু বট" is consistently heard by the Bangla ASR as "আমি মৃত বট";
-# "আমি হচ্ছি মিতু বট" is heard correctly, so speak that instead.
 TTS_PHONETIC = [
-    ("আমি মিতু বট", "আমি হচ্ছি মিতু বট"),
+    ("ক্রিয়েটিভ জুনিয়র্সের", "ক্রিয়েটিভ জুনিয়রস এর"),
+    ("ক্রিয়েটিভ জুনিয়র্সে", "ক্রিয়েটিভ জুনিয়রস এ"),
+    ("ক্রিয়েটিভ জুনিয়র্স", "ক্রিয়েটিভ জুনিয়রস"),
+    ("রোবটিক্স", "রোবোটিক্স"),
+    ("আইওটি", "আই ও টি"),
+    ("এআই", "এ আই"),
+    ("থ্রিডি", "থ্রি ডি"),
+    ("আইআর", "আই আর"),
+    ("এলইডি", "এল ই ডি"),
 ]
 
 

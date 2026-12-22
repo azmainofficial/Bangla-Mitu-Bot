@@ -184,3 +184,8 @@ Filesystem      Size  Used Avail Use% Mounted on
 - Updated `config.yaml`: `conversation.silence_timeout_sec: 10.0`, `display.fps_target: 28`.
 - Wired `on_mic_level` in `audio.py` and live partial subtitles, mic waveform, chat subtitles, and 10s countdown timer in `main.py`.
 - Benchmarked real `/dev/fb0` (with 19px left bezel padding): **43.9 fps** (face+waveform+subtitle), **34.6 fps** (quiz+10s countdown), **42.0 fps** (score+trophy+confetti); **40/40** unit tests pass (`tests/test_ui_v2.py`).
+
+## 2026-12-22 — Pronunciation Fix: Switch to bn-IN-TanishaaNeural (+0%) + Phonetic Fixes
+- Ran live 3-sample A/B test on the Pi speaker; owner selected Sample 3 (`bn-IN-TanishaaNeural`, `RATE="+0%"`).
+- Updated `generate_voice.py` to `VOICE="bn-IN-TanishaaNeural"`, `RATE="+0%"`, and expanded `TTS_PHONETIC` for clean pronunciation of Creative Juniors, Robotics, IoT, AI, 3D, IR, and LED without altering displayed text.
+- Regenerated all 210 voice WAVs and 121 offline skill stitch WAVs cleanly (`ALL_210_VOICE_121_NUMBERS_AND_4_SFX_DONE`) and restarted `piku.service`.

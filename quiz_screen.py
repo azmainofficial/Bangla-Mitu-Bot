@@ -64,6 +64,19 @@ class QuizScreen:
             for _ in range(32)
         ]
         self._score_t0 = time.monotonic()
+        eyes_dir = ROOT / "assets" / "eyes"
+        self._spr_trophy = None
+        self._spr_sparkle = None
+        if (eyes_dir / "fx_trophy.png").exists():
+            try:
+                self._spr_trophy = Image.open(eyes_dir / "fx_trophy.png").convert("RGBA").resize((62, 62), Image.Resampling.LANCZOS)
+            except Exception:
+                pass
+        if (eyes_dir / "fx_sparkle.png").exists():
+            try:
+                self._spr_sparkle = Image.open(eyes_dir / "fx_sparkle.png").convert("RGBA").resize((22, 22), Image.Resampling.LANCZOS)
+            except Exception:
+                pass
         self._last_score: Optional[int] = None
 
     def _load_picture(self, filename: str) -> Optional[Image.Image]:
@@ -294,7 +307,7 @@ class QuizScreen:
         d = ImageDraw.Draw(img)
 
         # 1. Top 78px eye strip (+ optional 2P battle badges or 10s countdown ring)
-        self.face.draw_mini_strip(d, now)
+        self.face.draw_mini_strip(d, now, img=img)
         if battle_scores is not None:
             self._draw_battle_header(d, battle_scores[0], battle_scores[1], battle_scores[2])
         elif listen_elapsed is not None and not reveal:
@@ -400,7 +413,7 @@ class QuizScreen:
 
         img = Image.new("RGB", (self.WIDTH, self.HEIGHT), (249, 247, 255))
         d = ImageDraw.Draw(img)
-        self.face.draw_mini_strip(d, now)
+        self.face.draw_mini_strip(d, now, img=img)
 
         if self.logo is not None:
             img.paste(self.logo, (12, 8), self.logo)
@@ -410,7 +423,14 @@ class QuizScreen:
         d.text(((self.WIDTH - (bbox[2] - bbox[0])) // 2, 88), title, fill=TEXT_DARK, font=self.font_q)
 
         if score == 3:
-            self._draw_trophy(d, 434, 40)
+            if self._spr_trophy is not None:
+                ty = int(8 + 3 * math.sin((now - self._score_t0) * 4.0))
+                img.paste(self._spr_trophy, (402, ty), self._spr_trophy)
+            else:
+                self._draw_trophy(d, 434, 40)
+            if self._spr_sparkle is not None:
+                for sx, sy in ((78, 130), (382, 130), (54, 232), (404, 232)):
+                    img.paste(self._spr_sparkle, (sx, sy + int(4 * math.sin(now * 5 + sx))), self._spr_sparkle)
 
         for idx in range(3):
             cx = self.WIDTH // 2 + (idx - 1) * 112
@@ -449,10 +469,13 @@ class QuizScreen:
 
         img = Image.new("RGB", (self.WIDTH, self.HEIGHT), (249, 247, 255))
         d = ImageDraw.Draw(img)
-        self.face.draw_mini_strip(d, now)
+        self.face.draw_mini_strip(d, now, img=img)
         if self.logo is not None:
             img.paste(self.logo, (10, 12), self.logo)
-        self._draw_trophy(d, 434, 40)
+        if self._spr_trophy is not None:
+            img.paste(self._spr_trophy, (402, 8), self._spr_trophy)
+        else:
+            self._draw_trophy(d, 434, 40)
 
         header = "আজকের সেরা স্কোর"
         bbox = d.textbbox((0, 0), header, font=self.font_q)

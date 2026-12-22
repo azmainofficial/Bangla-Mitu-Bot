@@ -271,3 +271,6 @@ Filesystem      Size  Used Avail Use% Mounted on
 - Added lightweight Wave-to-Wake motion burst detection in vision.py + excited wave greeting (mg_wave_greet.wav).
 - Added minigames.py & minigames.yaml with 3 offline Bangla mini-games (Rapid Math Challenge, Riddle Battle, Interactive Branching Story Mode) + Booth Promo Broadcaster (37 new bn-IN-TanishaaNeural WAVs).
 - Added voice triggers (mode_math, mode_riddle, mode_story) in skills.py and launcher/toggle controls in dashboard.py (:8080).
+
+### 2026-12-22 — Safe Power Off Pi Button on Staff Dashboard
+- Added PIN-protected + confirmation-gated Safe Power Off Pi button in dashboard.py and poweroff_pi handler in main.py (scoped sudoers rule /etc/sudoers.d/mitu-poweroff for /usr/sbin/poweroff only).

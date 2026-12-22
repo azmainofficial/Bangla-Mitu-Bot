@@ -101,7 +101,7 @@ DASHBOARD_HTML = """<!doctype html>
 <div class="grid">
   <section class="card">
     <h2>Live Status &amp; Health</h2>
-    <div class="kv"><span class="muted">State</span><strong id="v-state">—</strong></div>
+    <div class="kv"><span class="muted">State / Mode</span><strong id="v-state">—</strong></div>
     <div class="kv"><span class="muted">Last Heard</span><span id="v-heard">—</span></div>
     <div class="kv"><span class="muted">Hardware</span><span id="v-hw">—</span></div>
     <div class="kv"><span class="muted">CPU Temp / RAM</span><span id="v-sys">—</span></div>
@@ -123,6 +123,9 @@ DASHBOARD_HTML = """<!doctype html>
       <button id="btn-pause" onclick="ctrl('toggle_pause')">Pause</button>
       <button id="btn-music" onclick="ctrl('toggle_music')">Music</button>
       <button class="danger" onclick="ctrl('reset_leaderboard')">Clear Top5</button>
+      <button id="btn-m-chat" class="primary" onclick="ctrl('mode_chat_first')">Mode: Chat</button>
+      <button id="btn-m-quiz" onclick="ctrl('mode_quiz_first')">Mode: Quiz</button>
+      <button onclick="ctrl('start_chat')">Start Chat</button>
     </div>
   </section>
 
@@ -207,7 +210,9 @@ async function poll(){
     if(!r.ok)return;
     const d=await r.json();
     $('st-badge').textContent=d.paused?'PAUSED':d.state;
-    $('v-state').textContent=d.paused?'PAUSED':d.state;
+    $('v-state').textContent=(d.paused?'PAUSED':d.state)+' ('+(d.mode==='quiz_first'?'Quiz-First':'Chat-First')+')';
+    $('btn-m-chat').className=d.mode!=='quiz_first'?'primary':'';
+    $('btn-m-quiz').className=d.mode==='quiz_first'?'primary':'';
     $('v-heard').textContent=d.last_transcript||'—';
     const hw=d.hardware||{};
     $('v-hw').innerHTML=`<span class="pill ${hw.camera_ok?'ok':'err'}">CAM</span> <span class="pill ${hw.mic_ok?'ok':'err'}">MIC</span> <span class="pill ${hw.speaker_ok?'ok':'err'}">SPK</span>`;

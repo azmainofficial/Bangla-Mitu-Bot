@@ -209,3 +209,10 @@ Filesystem      Size  Used Avail Use% Mounted on
 - Fixed `ASK_QUIZ` intent ordering in `main.py` so `"দুজন খেলব"` triggers 2-Player Battle before generic `"খেলব"` (`yes`) matches Solo Quiz.
 - Preserved owner's live dashboard tuning in `config.yaml` (`padding_left: 22`, `voice_gain: 1.4`, `music.volume: 0.3`).
 - Verified **51/51** unit & integration tests passing (`8.56s`), `piku.service` active, CPU `45.7C`, `6.4 GiB` RAM free, `23 GB` disk free, `0` USB disconnects, and all hardware (`camera_ok`, `mic_ok`, `speaker_ok`) healthy.
+
+## 2026-12-22 — Offline Massive Multi-Turn Dialogue Engine + Chat-First / Quiz-First Dashboard Toggle
+- Upgraded `brain.py` with `DialogueState` multi-turn memory: follow-up continuations (`"আরও বলো"`, `"তারপর?"`, `"হ্যাঁ বলো"`), non-repeating rotating pools (`joke`, `riddle`, `fact`, `story`), and recent-entry deduplication.
+- Expanded `knowledge.yaml` from 66 to **185 entries** (**454 indexed Bangla question paraphrases**) with `followup:` chains across Robotics, Electronics, AI, Coding, Space, Physics, Biology, Bangladesh, World, Study/Careers, Emotions, Jokes, Riddles, Fun Facts, and Stories.
+- Added `chat_greet` lines to `script.yaml` and synthesized all 121 new WAVs in `bn-IN-TanishaaNeural` (`ALL_338_VOICE_121_NUMBERS_AND_4_SFX_DONE`).
+- Added `MituController.run_chat_first_round()` (continuous up-to-15-turn open Bangla conversation with instant jump to Solo Quiz or 2P Battle) alongside `quiz_first`, controlled live via `Mode: Chat` / `Mode: Quiz` / `Start Chat` buttons on the Staff Web Dashboard (`:8080`) and persisted to `config.yaml`.
+- Verified **53/53** unit & integration tests passing and live mode switching on `:8080`.

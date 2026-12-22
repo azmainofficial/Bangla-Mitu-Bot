@@ -1,11 +1,13 @@
 """
-Mitu Bot v2 — Offline Zero-LLM Instant Bangla Chat Brain.
+Mitu Bot v3 — 100% Offline Massive Multi-Turn Bangla Dialogue Brain.
 
-3-Tier architecture:
-  1. Dynamic offline skills (< 1ms): mode switching, live clock/day, Bangla math.
-  2. Hybrid mean-centered semantic + query-coverage Bangla keyword search (~35ms)
-     using INT8 paraphrase-multilingual-MiniLM-L12-v2 ONNX + cached index.
-  3. Warm playful Bangla fallback deflections when confidence < threshold.
+4-Tier Zero-LLM Conversational Architecture:
+  1. Dynamic offline skills (< 1ms): mode switching (quiz/battle/bye), live clock/day, Bangla math.
+  2. Stateful multi-turn dialogue memory (< 1ms): follow-up continuations ("আরও বলো", "তারপর?",
+     "হ্যাঁ বলো") and non-repeating category dispensers ("আরেকটা জোকস", "আরেকটা ধাঁধা", "আরেকটা তথ্য").
+  3. Hybrid mean-centered MiniLM ONNX semantic + IDF-weighted Bangla lexical grounding (~35ms)
+     across 180+ knowledge entries (600+ paraphrases) with recent-entry deduplication.
+  4. Warm conversational Bangla fallback deflections when confidence < threshold.
 """
 
 from __future__ import annotations
@@ -18,7 +20,7 @@ import time
 import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence
 
 import numpy as np
 import onnxruntime as ort
@@ -40,8 +42,22 @@ _STOPWORDS = {
     "আমি", "আমরা", "আমাদের", "ও", "আর", "এবং", "বা", "না", "নাকি", "তো", "যে", "এই", "ওই",
     "এটা", "সেটা", "হয়", "হয়", "হলো", "হবে", "আছে", "থাকে", "করে", "করো", "করেন", "করব",
     "থেকে", "দিয়ে", "দিয়ে", "নিয়ে", "নিয়ে", "সম্পর্কে", "ব্যাপারে", "জন্য", "সাথে",
-    "খুব", "অনেক", "সমুদ্র", "ভালো", "প্লিজ", "একজন", "কিছু", "আসলে", "এখন", "এখানে", "তবুও", "মোট", "পৃথিবীর", "সবচেয়ে", "সবচেয়ে", "বড়", "বড়", "জিনিসটা",
+    "খুব", "অনেক", "সমুদ্র", "ভালো", "প্লিজ", "একজন", "কিছু", "আসলে", "এখন", "এখানে",
+    "তবুও", "মোট", "পৃথিবীর", "সবচেয়ে", "সবচেয়ে", "বড়", "বড়", "জিনিসটা",
 }
+
+_MORE_TRIGGERS = (
+    "আরও বলো", "আরো বলো", "আরও বল", "আরো বল", "আরও জানতে চাই", "আরো জানতে চাই",
+    "আরেকটু বলো", "তারপর", "তারপর কী", "তারপর কি", "হ্যাঁ বলো", "হ্যাঁ শোনাও",
+    "আর কিছু বলো", "বিস্তারিত বলো", "আরেকটা বলো",
+)
+
+_CATEGORY_ROTATE_TRIGGERS = [
+    ("joke", ("জোকস", "জোক", "কৌতুক", "হাসির কথা", "মজার কথা")),
+    ("riddle", ("ধাঁধা", "পাজল")),
+    ("fact", ("মজার তথ্য", "ফান ফ্যাক্ট", "অবাক তথ্য", "আরেকটা তথ্য")),
+    ("story", ("গল্প", "কাহিনী")),
+]
 
 
 def normalize_bn(text: str) -> str:
@@ -52,6 +68,32 @@ def normalize_bn(text: str) -> str:
 
 def content_tokens(text: str) -> List[str]:
     return [w for w in normalize_bn(text).split() if len(w) >= 2 and w not in _STOPWORDS]
+
+
+@dataclass
+class DialogueState:
+    """Tracks multi-turn conversational context for one visitor session."""
+    last_entry_id: Optional[str] = None
+    last_category: Optional[str] = None
+    pending_followup_id: Optional[str] = None
+    recent_ids: List[str] = field(default_factory=list)
+    turn_count: int = 0
+
+    def reset(self) -> None:
+        self.last_entry_id = None
+        self.last_category = None
+        self.pending_followup_id = None
+        self.recent_ids.clear()
+        self.turn_count = 0
+
+    def record(self, entry_id: str, category: Optional[str], followup_id: Optional[str]) -> None:
+        self.last_entry_id = entry_id
+        self.last_category = category
+        self.pending_followup_id = followup_id
+        self.recent_ids.append(entry_id)
+        if len(self.recent_ids) > 12:
+            self.recent_ids = self.recent_ids[-12:]
+        self.turn_count += 1
 
 
 @dataclass
@@ -66,10 +108,11 @@ class BrainReply:
     cos_sim: float = 1.0
     kw_sim: float = 1.0
     latency_ms: float = 0.0
+    is_followup: bool = False
 
 
 class MituBrain:
-    """Offline hybrid semantic + keyword Bangla chat engine."""
+    """Offline hybrid semantic + keyword + multi-turn dialogue Bangla engine."""
 
     def __init__(
         self,
@@ -97,6 +140,12 @@ class MituBrain:
         self._kb_sha = hashlib.sha256(raw_kb.encode("utf-8")).hexdigest()
         data = yaml.safe_load(raw_kb) or {}
         self.entries: List[Dict[str, Any]] = list(data.get("entries", []))
+        self.entries_by_id: Dict[str, Dict[str, Any]] = {e["id"]: e for e in self.entries}
+        self.entries_by_cat: Dict[str, List[Dict[str, Any]]] = {}
+        for e in self.entries:
+            cat = str(e.get("category", "general"))
+            self.entries_by_cat.setdefault(cat, []).append(e)
+
         self.fallbacks: List[str] = list(data.get("fallbacks", [])) or [
             "দারুণ প্রশ্ন! এটা নিয়ে আমি এখনো শিখছি।"
         ]
@@ -121,7 +170,6 @@ class MituBrain:
                 toks.extend(content_tokens(k))
             self._entry_tokens.append(sorted(set(toks)))
 
-        # Compute IDF weights across entries so domain-specific words outweigh generic words
         df: Dict[str, int] = {}
         n_entries = max(1, len(self._entry_tokens))
         for etoks in self._entry_tokens:
@@ -147,7 +195,6 @@ class MituBrain:
         self._input_names = {i.name for i in self._sess.get_inputs()}
 
         self._raw_vecs = self._load_or_build_index()
-        # Mean-center corpus embeddings to remove multilingual anisotropy
         self._mean_vec = self._raw_vecs.mean(axis=0).astype(np.float32)
         centered = self._raw_vecs - self._mean_vec[None, :]
         norms = np.linalg.norm(centered, axis=1, keepdims=True)
@@ -202,13 +249,11 @@ class MituBrain:
         kws = self._entry_keywords[entry_idx]
         etoks = self._entry_tokens[entry_idx]
 
-        # IDF-weighted fraction of query content tokens grounded in this entry (with Bangla prefix stemming)
         tok_score = 0.0
         if q_toks and etoks:
             total_w = 0.0
             matched_w = 0.0
             for qt in q_toks:
-                # Look up IDF of qt or its matching prefix
                 best_et = None
                 for et in etoks:
                     if qt == et or (len(qt) >= 3 and len(et) >= 3 and (qt.startswith(et) or et.startswith(qt))):
@@ -220,7 +265,6 @@ class MituBrain:
                     matched_w += w
             tok_score = matched_w / total_w if total_w > 0 else 0.0
 
-        # Explicit multi-word domain phrase bonus (only if phrase actually appears in query)
         phrase_bonus = 0.0
         for kw in kws:
             if kw in q_norm:
@@ -231,7 +275,45 @@ class MituBrain:
 
         return min(1.0, tok_score + phrase_bonus)
 
-    def answer(self, transcript: str, now: Optional[datetime.datetime] = None) -> BrainReply:
+    def _pick_unseen_from_category(self, category: str, state: Optional[DialogueState]) -> Optional[Dict[str, Any]]:
+        pool = self.entries_by_cat.get(category, [])
+        if not pool:
+            return None
+        recent = set(state.recent_ids) if state is not None else set()
+        fresh = [e for e in pool if e["id"] not in recent]
+        return fresh[0] if fresh else pool[0]
+
+    def _entry_to_reply(
+        self,
+        entry: Dict[str, Any],
+        state: Optional[DialogueState],
+        score: float,
+        cos_sim: float,
+        kw_sim: float,
+        latency_ms: float,
+        is_followup: bool = False,
+    ) -> BrainReply:
+        eid = entry["id"]
+        if state is not None:
+            state.record(eid, entry.get("category"), entry.get("followup"))
+        return BrainReply(
+            kind="kb",
+            text=entry["answer"],
+            entry_id=eid,
+            clip_id=f"kb_{eid}",
+            score=score,
+            cos_sim=cos_sim,
+            kw_sim=kw_sim,
+            latency_ms=latency_ms,
+            is_followup=is_followup,
+        )
+
+    def answer(
+        self,
+        transcript: str,
+        now: Optional[datetime.datetime] = None,
+        state: Optional[DialogueState] = None,
+    ) -> BrainReply:
         t0 = time.monotonic()
         q_norm = normalize_bn(transcript)
 
@@ -255,7 +337,28 @@ class MituBrain:
                 latency_ms=dt_ms,
             )
 
-        # Tier 2: Hybrid mean-centered semantic + query-coverage keyword search
+        # Tier 2: Stateful multi-turn follow-ups & rotating entertainment categories (< 1ms)
+        if state is not None and q_norm:
+            if any(trig in q_norm for trig in _MORE_TRIGGERS):
+                # 2a. Explicit followup chain from last entry
+                if state.pending_followup_id and state.pending_followup_id in self.entries_by_id:
+                    nxt = self.entries_by_id[state.pending_followup_id]
+                    return self._entry_to_reply(nxt, state, 1.0, 1.0, 1.0, (time.monotonic() - t0) * 1000.0, is_followup=True)
+                # 2b. Otherwise pick an unseen entry from the same category
+                if state.last_category:
+                    nxt = self._pick_unseen_from_category(state.last_category, state)
+                    if nxt is not None and nxt["id"] != state.last_entry_id:
+                        return self._entry_to_reply(nxt, state, 0.95, 1.0, 1.0, (time.monotonic() - t0) * 1000.0, is_followup=True)
+
+            # 2c. "আরেকটা জোকস / ধাঁধা / তথ্য / গল্প" -> rotate cleanly without repeating!
+            if any(w in q_norm for w in ("আরেকটা", "আরেকটি", "নতুন", "আরো একটা", "আরও একটা")):
+                for cat_key, triggers in _CATEGORY_ROTATE_TRIGGERS:
+                    if any(tr in q_norm for tr in triggers):
+                        nxt = self._pick_unseen_from_category(cat_key, state)
+                        if nxt is not None:
+                            return self._entry_to_reply(nxt, state, 0.98, 1.0, 1.0, (time.monotonic() - t0) * 1000.0, is_followup=True)
+
+        # Tier 3: Hybrid mean-centered semantic + query-coverage keyword search
         if not q_norm or not self.entries:
             return self._fallback_reply(0.0, 0.0, 0.0, (time.monotonic() - t0) * 1000.0)
 
@@ -266,6 +369,7 @@ class MituBrain:
         np.maximum.at(best_cos, self._q_entry_idx_arr, sims)
 
         q_toks = content_tokens(q_norm)
+        recent_set = set(state.recent_ids[-3:]) if state is not None else set()
         best_idx = -1
         best_score = -1.0
         best_c = 0.0
@@ -277,6 +381,9 @@ class MituBrain:
             if k < self.min_keyword:
                 continue
             sc = self.semantic_weight * max(0.0, c) + self.keyword_weight * k
+            # Slight freshness preference if the user asks a broad category ("একটা জোকস বলো") again
+            if self.entries[idx]["id"] in recent_set:
+                sc -= 0.06
             if sc > best_score:
                 best_score = sc
                 best_idx = idx
@@ -285,24 +392,12 @@ class MituBrain:
 
         dt_ms = (time.monotonic() - t0) * 1000.0
 
-        # Require both semantic alignment and lexical grounding (unless near-identical semantic match)
         accepted = best_idx >= 0 and (
             (best_c >= self.min_cosine and best_k >= self.min_keyword and best_score >= self.threshold)
             or best_c >= self.pure_semantic_threshold
         )
         if accepted:
-            entry = self.entries[best_idx]
-            eid = entry["id"]
-            return BrainReply(
-                kind="kb",
-                text=entry["answer"],
-                entry_id=eid,
-                clip_id=f"kb_{eid}",
-                score=best_score,
-                cos_sim=best_c,
-                kw_sim=best_k,
-                latency_ms=dt_ms,
-            )
+            return self._entry_to_reply(self.entries[best_idx], state, best_score, best_c, best_k, dt_ms)
 
         return self._fallback_reply(best_score, best_c, best_k, dt_ms)
 

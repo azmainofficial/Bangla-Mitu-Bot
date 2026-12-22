@@ -79,7 +79,7 @@ class TestV2EndToEndFlows(unittest.TestCase):
         cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
 
         class _ChatBrain:
-            def answer(self, text, now=None):
+            def answer(self, text, now=None, state=None):
                 if "কুইজ" in text:
                     return BrainReply(kind="skill_mode", text="কুইজ", mode_action="quiz")
                 return BrainReply(kind="kb", text="রোবট", entry_id="tech_robot", clip_id="kb_tech_robot")
@@ -124,7 +124,7 @@ class TestV2EndToEndFlows(unittest.TestCase):
         cfg = yaml.safe_load((ROOT / "config.yaml").read_text(encoding="utf-8"))
 
         class _BattleBrain:
-            def answer(self, text, now=None):
+            def answer(self, text, now=None, state=None):
                 return BrainReply(kind="skill_mode", text="ব্যাটেল", mode_action="battle")
 
         # 6 battle answers (no tie: P1 all 0, P2 all 1 -> deterministic non-tie or tie handled)

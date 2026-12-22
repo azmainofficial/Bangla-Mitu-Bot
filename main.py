@@ -24,7 +24,7 @@ from typing import Any, Collection, Callable, Dict, List, Optional, Sequence, Tu
 import yaml
 
 from audio import AudioEngine
-from brain import MituBrain
+from brain import DialogueState, MituBrain
 from dashboard import StaffDashboardServer
 from boot_screen import load_logo, render_status
 from face import EyeFace
@@ -204,6 +204,8 @@ class MituController:
         self.attract_min_sec = float(ccfg.get("attract_min_sec", 45.0))
         self.attract_max_sec = max(self.attract_min_sec, float(ccfg.get("attract_max_sec", 60.0)))
 
+        self.mode = str(ccfg.get("mode", "chat_first"))
+        self.dialogue = DialogueState()
         self.state = "IDLE"
         self.last_score = 0
         self.current_question: Optional[Dict[str, Any]] = None
@@ -338,7 +340,7 @@ class MituController:
                 elif src == "voice" and text:
                     summary["transcripts"].append(("ASK_QUIZ", text))
                     if self.brain is not None:
-                        pre = self.brain.answer(text)
+                        pre = self.brain.answer(text, state=self.dialogue)
                         if pre.kind == "skill_mode" and pre.mode_action == "battle":
                             return self.run_battle_round()
                     decision = match_yes_no(text, self.script["intents"])
@@ -555,6 +557,118 @@ class MituController:
         self.current_question = None
         return is_right
 
+    def run_chat_first_round(self, max_turns: int = 15) -> Dict[str, Any]:
+        """Chat-First dynamic robot conversation: ask anything freely, switch to Quiz or 2P Battle anytime."""
+        t0 = time.monotonic()
+        self.dialogue.reset()
+        summary: Dict[str, Any] = {
+            "mode": "chat",
+            "chat_turns": 0,
+            "score": 0,
+            "questions_asked": 0,
+            "question_ids": [],
+            "transcripts": [],
+            "completed": False,
+            "exit_reason": "unknown",
+        }
+        try:
+            self.state = "CHAT"
+            self.show_quiz(None, None, False)
+            self.show_score(None)
+            self.set_eye("greeting")
+            greet_key = "chat_greet" if "chat_greet" in self.script.get("lines", {}) else "greet"
+            self.play_clip(self._pick_variant(greet_key))
+
+            consecutive_silence = 0
+            for _ in range(max_turns):
+                src, text, kp = self._listen_event("CHAT", summary)
+                if src == "keypad" and kp is not None:
+                    if kp[0] == "battle":
+                        return self.run_battle_round()
+                    if kp[0] in ("yes", "answer"):
+                        return self._run_quiz_from_chat(summary)
+                    if kp[0] == "no":
+                        summary["exit_reason"] = "keypad_bye"
+                        break
+                    continue
+
+                if src == "voice" and text:
+                    consecutive_silence = 0
+                    summary["transcripts"].append(("CHAT", text))
+                    if self.brain is not None:
+                        self.set_eye("chat_thinking")
+                        act = self._try_chat_reply(text, summary, allow_fallback=True)
+                        if act == "battle":
+                            return self.run_battle_round()
+                        if act == "yes":
+                            return self._run_quiz_from_chat(summary)
+                        if act == "no":
+                            summary["exit_reason"] = "visitor_bye"
+                            break
+                    continue
+
+                consecutive_silence += 1
+                if consecutive_silence >= 2:
+                    summary["exit_reason"] = "chat_silence_2x"
+                    break
+
+            summary["completed"] = summary["chat_turns"] > 0
+            if summary["exit_reason"] == "unknown":
+                summary["exit_reason"] = "chat_max_turns"
+            if self.storage is not None:
+                self.storage.record_session(
+                    mode="chat",
+                    score=summary["chat_turns"],
+                    questions_answered=0,
+                    duration_sec=round(time.monotonic() - t0, 1),
+                    exit_reason=summary["exit_reason"],
+                    completed=summary["completed"],
+                )
+            self._do_bye()
+            return summary
+        except ResetToIdle:
+            self._return_idle()
+            summary["exit_reason"] = "keypad_reset"
+            return summary
+        except VisitorLeft:
+            self._return_idle()
+            summary["exit_reason"] = "visitor_left"
+            return summary
+
+    def _run_quiz_from_chat(self, summary: Dict[str, Any]) -> Dict[str, Any]:
+        """Jump straight into Solo Quiz when visitor asks for a quiz during open chat."""
+        summary["mode"] = "solo"
+        summary["accepted_quiz"] = True
+        self._play_countdown()
+        questions = self._pick_round()
+        score = self._run_quiz_set(questions, summary)
+        if score is None:
+            return summary
+        self.state = "SCORE"
+        self.last_score = score
+        summary["score"] = score
+        self.show_quiz(None, None, False)
+        self.show_score(score)
+        self.set_eye("correct" if score >= 2 else "greeting")
+        if score >= 1:
+            self.play_sfx("cheer")
+        self.play_clip(self._pick_variant(f"score_{min(3, max(0, score))}"))
+        summary["completed"] = True
+        summary["exit_reason"] = "completed"
+        if self.storage is not None:
+            sid = self.storage.record_session(
+                mode="solo",
+                score=score,
+                questions_answered=summary["questions_asked"],
+                duration_sec=0.0,
+                exit_reason="completed",
+                completed=True,
+            )
+            if score > 0:
+                self.storage.add_leaderboard_entry(f"খেলোয়াড় #{sid}", score, mode="solo")
+        self._do_bye()
+        return summary
+
     def run_battle_round(self) -> Dict[str, Any]:
         """2-Player Battle Mode: 3 questions each (6 total) + sudden-death tie-breaker."""
         t0 = time.monotonic()
@@ -672,7 +786,7 @@ class MituController:
     ) -> Optional[str]:
         if self.brain is None:
             return None
-        reply = self.brain.answer(text)
+        reply = self.brain.answer(text, state=self.dialogue)
         log.info(
             "CHAT: q='%s' -> %s (%s, score=%.2f, %.1fms)",
             text,
@@ -951,6 +1065,7 @@ class MituRuntime:
         temp_c, rss_mb = read_health_metrics()
         return {
             "state": self.controller.state,
+            "mode": self.controller.mode,
             "paused": self._paused,
             "music_enabled": bool(self.audio.music_runtime_enabled),
             "last_transcript": self._last_transcript,
@@ -977,8 +1092,18 @@ class MituRuntime:
     def _dashboard_control(self, action: str) -> Dict[str, Any]:
         if action == "start_solo":
             self._paused = False
-            self.keypad.push("yes", None)
+            self.keypad.push("solo", None)
             return {"ok": True, "message": "Starting Solo Quiz"}
+        if action == "start_chat":
+            self._paused = False
+            self.keypad.push("chat", None)
+            return {"ok": True, "message": "Starting Open Chat"}
+        if action in ("mode_chat_first", "mode_quiz_first"):
+            new_mode = "chat_first" if action == "mode_chat_first" else "quiz_first"
+            self.controller.mode = new_mode
+            self.cfg.setdefault("conversation", {})["mode"] = new_mode
+            (ROOT / "config.yaml").write_text(yaml.safe_dump(self.cfg, allow_unicode=True, sort_keys=False), encoding="utf-8")
+            return {"ok": True, "message": f"Switched to {new_mode}"}
         if action == "start_battle":
             self._paused = False
             self.keypad.push("battle", None)
@@ -1136,7 +1261,9 @@ class MituRuntime:
                 now = time.monotonic()
                 kp = self.keypad.poll()
                 force_battle = kp is not None and kp[0] == "battle"
-                force_start = force_battle or (kp is not None and kp[0] in ("yes", "answer"))
+                force_solo = kp is not None and kp[0] == "solo"
+                force_chat = kp is not None and kp[0] == "chat"
+                force_start = force_battle or force_solo or force_chat or (kp is not None and kp[0] in ("yes", "answer"))
                 if self._paused and not force_start:
                     time.sleep(0.15)
                     continue
@@ -1167,9 +1294,16 @@ class MituRuntime:
                         time.sleep(0.1)
                         continue
 
-                log.info("Starting %s round %d...", "2P BATTLE" if force_battle else "SOLO", len(results) + 1)
+                use_chat = force_chat or (not force_battle and not force_solo and self.controller.mode == "chat_first")
+                mode_lbl = "2P BATTLE" if force_battle else ("CHAT-FIRST" if use_chat else "SOLO QUIZ")
+                log.info("Starting %s round %d...", mode_lbl, len(results) + 1)
                 self.keypad.clear()
-                res = self.controller.run_battle_round() if force_battle else self.controller.run_single_round()
+                if force_battle:
+                    res = self.controller.run_battle_round()
+                elif use_chat:
+                    res = self.controller.run_chat_first_round()
+                else:
+                    res = self.controller.run_single_round()
                 results.append(res)
                 self._rounds_done += 1
                 if res.get('completed'):

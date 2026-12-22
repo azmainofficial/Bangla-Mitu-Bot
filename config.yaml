@@ -37,6 +37,7 @@ conversation:
   cooldown_sec: 30.0
   attract_min_sec: 45
   attract_max_sec: 60
+  mode: chat_first
 keypad:
   enabled: true
 dashboard:

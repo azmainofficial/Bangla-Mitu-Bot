@@ -56,7 +56,9 @@ class TestOfflineSkills(unittest.TestCase):
 
 
 class _StubBrain:
-    def answer(self, text, now=None):
+    def answer(self, text, now=None, state=None):
+        if "বিদায়" in text:
+            return BrainReply(kind="skill_mode", text="বিদায়", mode_action="bye")
         if "কুইজ" in text:
             return BrainReply(kind="skill_mode", text="কুইজ", mode_action="quiz")
         if "রোবট" in text:
@@ -94,3 +96,54 @@ class TestChatControllerFlow(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestMultiTurnDialogueAndChatFirst(unittest.TestCase):
+    def test_followup_chain_and_joke_rotation(self):
+        from brain import DialogueState, MituBrain
+        b = MituBrain()
+        st = DialogueState()
+
+        r1 = b.answer("রোবট কী?", state=st)
+        self.assertEqual(r1.kind, "kb")
+        self.assertEqual(r1.entry_id, "tech_robot")
+
+        r2 = b.answer("আরও বলো", state=st)
+        self.assertTrue(r2.is_followup)
+        self.assertEqual(r2.entry_id, "tech_sensor")
+
+        r3 = b.answer("তারপর?", state=st)
+        self.assertTrue(r3.is_followup)
+        self.assertEqual(r3.entry_id, "tech_arduino")
+
+        j1 = b.answer("একটা জোকস বলো", state=st)
+        j2 = b.answer("আরেকটা জোকস বলো", state=st)
+        self.assertEqual(j1.kind, "kb")
+        self.assertEqual(j2.kind, "kb")
+        self.assertNotEqual(j1.entry_id, j2.entry_id)
+
+    def test_chat_first_round_multi_turn_then_bye(self):
+        root = Path(__file__).resolve().parent.parent
+        script = yaml.safe_load((root / "script.yaml").read_text(encoding="utf-8"))
+        cfg = yaml.safe_load((root / "config.yaml").read_text(encoding="utf-8"))
+        events = iter([
+            ("voice", "রোবট কী?", None),
+            ("voice", "বিদায়", None),
+        ])
+        spoken = []
+        ctrl = MituController(
+            script=script,
+            cfg=cfg,
+            play_clip_fn=spoken.append,
+            play_sfx_fn=lambda _: None,
+            listen_fn=lambda _: next(events, ("timeout", None, None)),
+            set_eye_fn=lambda _: None,
+            show_quiz_fn=lambda *_: None,
+            show_score_fn=lambda _: None,
+            brain=_StubBrain(),
+        )
+        res = ctrl.run_chat_first_round()
+        self.assertEqual(res["mode"], "chat")
+        self.assertEqual(res["chat_turns"], 1)
+        self.assertIn("kb_tech_robot", spoken)
+        self.assertTrue(any(c.startswith("chat_greet") for c in spoken))

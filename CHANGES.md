@@ -261,3 +261,8 @@ Filesystem      Size  Used Avail Use% Mounted on
 ### 2026-12-22 — Smooth 2D Talking Mouth Animation & 6 Nano Banana Quiz Reveal Images
 - Replaced jittery raw-loudness eye squishing/flickering eyelid in face.py speaking state with calm breathing eye sway, natural periodic blinks, and a smooth 2D animated talking mouth.
 - Upgraded 6 quiz reveal illustrations in assets/images/ (tiger.png, doel.png, ilish.png, mango.png, forest.png, beach.png) to 300x200 Nano Banana 3D artwork.
+
+### 2026-12-22 — Live 2D Eye Themes, 4 New Expressions & Pro Multi-Tab Staff Dashboard
+- Added 5 live-switchable 2D eye color themes (purple, cyan, pink, orange, wro) persisted in config.yaml.
+- Added 4 clean 2D expressions with zero eyebrows: love (heart eyes), cool (glossy 2D sunglasses), sleepy (floating Zzz), and confused (floating ?), plus automatic chat emotion triggers.
+- Upgraded dashboard.py (:8080) to a responsive 5-tab 100% offline Control Center (Overview & Pad, Face & Themes, AI Brain & FAQ, Tuning & Health, Live Logs).

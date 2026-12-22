@@ -4,9 +4,12 @@ import math
 import random
 import time
 from dataclasses import dataclass
-from typing import List, Optional, Tuple
+from pathlib import Path
+from typing import Dict, List, Optional, Tuple
 
 from PIL import Image, ImageDraw, ImageFont
+
+EYES_DIR = Path(__file__).resolve().parent / "assets" / "eyes"
 
 CYAN = (148, 62, 232)         # Purple primary iris color
 CYAN_OUTLINE = (92, 28, 162)
@@ -132,6 +135,43 @@ class EyeFace:
         self._sleepy_until = 0.0
 
         self._confetti: List[Tuple[float, float, float, float, Tuple[int, int, int], int]] = []
+
+        # Load Nano Banana 3D RGBA sprites (with graceful fallback to vector renderer)
+        self._spr_purple = self._load_sprite("eye_purple.png")
+        self._spr_star = self._load_sprite("eye_star.png")
+        self._spr_sparkle = self._load_sprite("fx_sparkle.png")
+        self._spr_cache: Dict[Tuple[str, int, int], Image.Image] = {}
+        self._sparkle_sizes: List[Image.Image] = []
+        if self._spr_sparkle is not None:
+            for sz in (14, 20, 26, 32):
+                self._sparkle_sizes.append(self._spr_sparkle.resize((sz, sz), Image.Resampling.BILINEAR))
+
+    @staticmethod
+    def _load_sprite(name: str) -> Optional[Image.Image]:
+        p = EYES_DIR / name
+        if not p.exists():
+            return None
+        try:
+            return Image.open(p).convert("RGBA")
+        except Exception:
+            return None
+
+    def _get_scaled_eye(self, key: str, ew: float, eh: float) -> Optional[Image.Image]:
+        base = self._spr_star if key == "star" else self._spr_purple
+        if base is None:
+            return None
+        # Quantize dimensions to 4px increments for fast >35fps cached blits
+        qw = max(24, int(round(ew / 4.0) * 4))
+        qh = max(24, int(round(eh / 4.0) * 4))
+        ck = (key, qw, qh)
+        cached = self._spr_cache.get(ck)
+        if cached is not None:
+            return cached
+        if len(self._spr_cache) > 48:
+            self._spr_cache.clear()
+        scaled = base.resize((qw, qh), Image.Resampling.BILINEAR)
+        self._spr_cache[ck] = scaled
+        return scaled
 
     def set_state(self, state: str) -> None:
         if state not in VALID_STATES:
@@ -353,57 +393,47 @@ class EyeFace:
         twinkle: float = 0.0,
         iris_dx: float = 0.0,
         iris_dy: float = 0.0,
+        img: Optional[Image.Image] = None,
     ) -> None:
         """Render a 3D sculpted eyeball with shaded white sclera + parallax glossy purple iris & pupil."""
         x0, y0 = cx - ew / 2, cy - eh / 2
         x1, y1 = cx + ew / 2, cy + eh / 2
         rad = int(min(ew, eh) * 0.42)
 
-        # 1. Soft 3D ambient drop shadow under eye socket
-        d.rounded_rectangle([x0 + 4, y0 + 6, x1 + 4, y1 + 6], radius=rad, fill=SCLERA_SHADOW)
-
-        # 2. 3D Sculpted Sclera (layered spherical shading: rim -> mid -> glossy white dome)
-        d.rounded_rectangle([x0, y0, x1, y1], radius=rad, fill=SCLERA_RIM, outline=CYAN_OUTLINE, width=3)
-        pad1 = max(3, int(ew * 0.045))
-        d.rounded_rectangle([x0 + pad1, y0 + pad1, x1 - pad1, y1 - pad1 - 2], radius=max(6, rad - pad1), fill=SCLERA_MID)
-        pad2 = max(6, int(ew * 0.09))
-        d.rounded_rectangle([x0 + pad2, y0 + pad2, x1 - pad2 - 2, y1 - pad2 - 6], radius=max(4, rad - pad2), fill=WHITE)
-
-        # Parallax iris center clamped comfortably inside sclera
-        icx = cx + max(-ew * 0.14, min(ew * 0.14, iris_dx))
-        icy = cy + max(-eh * 0.12, min(eh * 0.12, iris_dy))
-
-        if star_mode:
-            r_outer = min(ew, eh) * (0.37 + 0.025 * twinkle)
-            self._draw_star(d, icx + 2, icy + 3, r_outer, r_outer * 0.46, SCLERA_SHADOW)
-            self._draw_star(d, icx, icy, r_outer, r_outer * 0.46, CYAN)
-            self._draw_star(d, icx, icy, r_outer * 0.62, r_outer * 0.28, IRIS_LIGHT)
-            self._draw_star(d, icx, icy, r_outer * 0.28, r_outer * 0.13, WHITE)
+        # If Nano Banana 3D eye sprite is available and canvas img is provided, composite it!
+        spr = self._get_scaled_eye("star" if star_mode else "purple", ew, eh) if img is not None else None
+        if spr is not None and img is not None:
+            sw, sh = spr.size
+            # Subtle 3D parallax offset for gaze tracking
+            px = int(cx - sw / 2 + max(-ew * 0.06, min(ew * 0.06, iris_dx * 0.35)))
+            py = int(cy - sh / 2 + max(-eh * 0.05, min(eh * 0.05, iris_dy * 0.35)))
+            # Soft 3D ambient drop shadow under eyeball
+            d.ellipse([px + 5, py + 8, px + sw + 3, py + sh + 6], fill=SCLERA_SHADOW)
+            img.paste(spr, (px, py), spr)
         else:
-            # 3. 3D Spherical Purple Iris (multi-ring radial depth)
-            ir_x = ew * 0.34
-            ir_y = eh * 0.36
-            # Iris drop shadow on sclera
-            d.ellipse([icx - ir_x + 2, icy - ir_y + 3, icx + ir_x + 2, icy + ir_y + 3], fill=SCLERA_SHADOW)
-            # Outer deep violet rim
-            d.ellipse([icx - ir_x, icy - ir_y, icx + ir_x, icy + ir_y], fill=CYAN_OUTLINE)
-            # Mid luminous purple iris
-            d.ellipse([icx - ir_x * 0.88, icy - ir_y * 0.88, icx + ir_x * 0.88, icy + ir_y * 0.88], fill=CYAN)
-            # Lower-left 3D caustic bounce light crescent
-            d.ellipse([icx - ir_x * 0.68, icy - ir_y * 0.42, icx + ir_x * 0.56, icy + ir_y * 0.74], fill=IRIS_LIGHT)
-            # Inner purple blend ring
-            d.ellipse([icx - ir_x * 0.62, icy - ir_y * 0.62, icx + ir_x * 0.62, icy + ir_y * 0.62], fill=CYAN)
-            # Deep glossy pupil
-            pr_x, pr_y = ir_x * 0.44, ir_y * 0.44
-            d.ellipse([icx - pr_x, icy - pr_y, icx + pr_x, icy + pr_y], fill=PUPIL_DARK)
+            # 1. Soft 3D ambient drop shadow under eye socket
+            d.rounded_rectangle([x0 + 4, y0 + 6, x1 + 4, y1 + 6], radius=rad, fill=SCLERA_SHADOW)
+            # 2. 3D Sculpted Sclera (vector fallback)
+            d.rounded_rectangle([x0, y0, x1, y1], radius=rad, fill=SCLERA_RIM, outline=CYAN_OUTLINE, width=3)
+            pad1 = max(3, int(ew * 0.045))
+            d.rounded_rectangle([x0 + pad1, y0 + pad1, x1 - pad1, y1 - pad1 - 2], radius=max(6, rad - pad1), fill=SCLERA_MID)
+            pad2 = max(6, int(ew * 0.09))
+            d.rounded_rectangle([x0 + pad2, y0 + pad2, x1 - pad2 - 2, y1 - pad2 - 6], radius=max(4, rad - pad2), fill=WHITE)
+            icx = cx + max(-ew * 0.14, min(ew * 0.14, iris_dx))
+            icy = cy + max(-eh * 0.12, min(eh * 0.12, iris_dy))
+            if star_mode:
+                r_outer = min(ew, eh) * (0.37 + 0.025 * twinkle)
+                self._draw_star(d, icx, icy, r_outer, r_outer * 0.46, CYAN)
+                self._draw_star(d, icx, icy, r_outer * 0.28, r_outer * 0.13, WHITE)
+            else:
+                ir_x, ir_y = ew * 0.34, eh * 0.36
+                d.ellipse([icx - ir_x, icy - ir_y, icx + ir_x, icy + ir_y], fill=CYAN, outline=CYAN_OUTLINE, width=3)
+                pr_x, pr_y = ir_x * 0.44, ir_y * 0.44
+                d.ellipse([icx - pr_x, icy - pr_y, icx + pr_x, icy + pr_y], fill=PUPIL_DARK)
 
-            # 4. 3D Specular Glass Catchlights (animated twinkle)
-            sp_r1 = max(4, int(ir_x * (0.28 + 0.03 * twinkle)))
-            sp_r2 = max(2, int(ir_x * (0.12 + 0.02 * twinkle)))
-            s1x, s1y = icx + ir_x * 0.32, icy - ir_y * 0.34
-            s2x, s2y = icx - ir_x * 0.28, icy + ir_y * 0.30
-            d.ellipse([s1x - sp_r1, s1y - sp_r1, s1x + sp_r1, s1y + sp_r1], fill=WHITE)
-            d.ellipse([s2x - sp_r2, s2y - sp_r2, s2x + sp_r2, s2y + sp_r2], fill=TEAL_LIGHT)
+        # Jump straight to eyelids mask below
+        if False:
+            pass
 
         # 5. Top eyelid mask (with subtle eyelid crease line)
         if top_lid > 0.02:
@@ -515,12 +545,12 @@ class EyeFace:
         self._draw_single_eye(
             d, lcx, cy, ew, eh,
             self._cur.top_lid_l, self._cur.bot_lid_l, self._cur.droop_angle,
-            True, star_mode, twinkle, iris_dx, iris_dy,
+            True, star_mode, twinkle, iris_dx, iris_dy, img=img,
         )
         self._draw_single_eye(
             d, rcx, cy, ew, eh,
             self._cur.top_lid_r, self._cur.bot_lid_r, self._cur.droop_angle,
-            False, star_mode, twinkle, iris_dx, iris_dy,
+            False, star_mode, twinkle, iris_dx, iris_dy, img=img,
         )
 
         self._draw_eyebrow(d, lcx, cy - eh / 2, ew, self._cur.brow_lift_l, self._cur.brow_tilt, True)
@@ -548,6 +578,18 @@ class EyeFace:
                 d.ellipse([dx - r + 2, dy - r + 2, dx + r + 2, dy + r + 2], fill=SCLERA_SHADOW)
                 d.ellipse([dx - r, dy - r, dx + r, dy + r], fill=CYAN if i != 1 else TEAL)
 
+        # Floating 3D Nano Banana magic sparkle crystal effects
+        if self._sparkle_sizes and self.state in ("greeting", "attract", "correct", "excited", "listening", "chat_thinking"):
+            n_sp = 6 if self.state in ("correct", "excited", "attract") else 3
+            for i in range(n_sp):
+                ang = now * (1.8 if self.state in ("correct", "excited") else 1.1) + i * (2.0 * math.pi / n_sp)
+                sx = int(self.WIDTH * 0.5 + (205 if i % 2 == 0 else 175) * math.cos(ang))
+                sy = int(145 + 95 * math.sin(ang * 1.3))
+                sp_im = self._sparkle_sizes[int((now * 4 + i) % len(self._sparkle_sizes))]
+                sw, sh = sp_im.size
+                if 0 <= sx - sw // 2 and sx + sw // 2 <= self.WIDTH and 0 <= sy - sh // 2 and sy + sh // 2 <= self.HEIGHT - 30:
+                    img.paste(sp_im, (sx - sw // 2, sy - sh // 2), sp_im)
+
         if self.state in ("correct", "excited") and self._confetti:
             dt_c = now - self.state_t0
             for x0, y0, vx, vy, col, sz in self._confetti:
@@ -567,7 +609,7 @@ class EyeFace:
 
         return img
 
-    def draw_mini_strip(self, d: ImageDraw.ImageDraw, now: float | None = None) -> None:
+    def draw_mini_strip(self, d: ImageDraw.ImageDraw, now: float | None = None, img: Optional[Image.Image] = None) -> None:
         """Draw compact 78px-tall 3D sclera eye strip at top of quiz screen."""
         if now is None:
             now = time.monotonic()
@@ -578,6 +620,6 @@ class EyeFace:
         top_lid = 0.9 if blink else 0.0
         bot_lid = 0.55 if self.state in ("greeting", "correct", "excited", "bye") else 0.0
         star = self.state in ("correct", "excited")
-        self._draw_single_eye(d, 190 + self._smooth_gx * 0.3, cy, mini_w, mini_h, top_lid, bot_lid, 0.0, True, star, 0.5, self._smooth_gx * 0.4, self._smooth_gy * 0.3)
-        self._draw_single_eye(d, 290 + self._smooth_gx * 0.3, cy, mini_w, mini_h, top_lid, bot_lid, 0.0, False, star, 0.5, self._smooth_gx * 0.4, self._smooth_gy * 0.3)
+        self._draw_single_eye(d, 190 + self._smooth_gx * 0.3, cy, mini_w, mini_h, top_lid, bot_lid, 0.0, True, star, 0.5, self._smooth_gx * 0.4, self._smooth_gy * 0.3, img=img)
+        self._draw_single_eye(d, 290 + self._smooth_gx * 0.3, cy, mini_w, mini_h, top_lid, bot_lid, 0.0, False, star, 0.5, self._smooth_gx * 0.4, self._smooth_gy * 0.3, img=img)
         d.line([(12, 78), (self.WIDTH - 12, 78)], fill=(215, 192, 245), width=2)

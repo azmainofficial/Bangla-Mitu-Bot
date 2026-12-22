@@ -244,3 +244,12 @@ Filesystem      Size  Used Avail Use% Mounted on
 - Added phonetic pronunciation rules (`ডব্লিউ আর ও`, `বি ডি ও এস এন`, `সি সি এন এ`, `ইউ আই ইউ এক্স`, `ভি এফ এক্স`, `এন এল পি`) and synthesized all 360 voice WAVs (`ALL_360_VOICE_121_NUMBERS_AND_4_SFX_DONE`).
 - Upgraded `face.py` to **3D sculpted sclera eyes** (shaded spherical white sclera, multi-ring parallax purple iris, glossy pupil, dual animated specular catchlights, 3D breathing float, 3D shadowed eyebrows/waveform/pill) and `quiz_screen.py` with 3D beveled cards, extruded polygon shadows, and 3D countdown/star depth.
 - Verified sustained > 30 FPS on real `/dev/fb0` and **58/58** tests passing.
+
+## 2026-12-22 — Nano Banana 3D Eye, Star, Sparkle & Champion Trophy Sprites
+- Generated 4 studio-lit 3D Pixar-style assets with Nano Banana and extracted clean transparent RGBA PNG sprites into `assets/eyes/`:
+  - `eye_purple.png` (3D porcelain sclera + fiber-detailed glowing purple iris)
+  - `eye_star.png` (3D golden & purple starry celebration eye)
+  - `fx_sparkle.png` (3D iridescent magic sparkle crystal particle)
+  - `fx_trophy.png` (3D metallic golden champion trophy with purple gem)
+- Integrated quantized-cache real-time sprite compositing into `face.py` (with live blinking eyelids, gaze parallax, eyebrows, blush, and orbiting 3D sparkles) and `quiz_screen.py` (3D mini eyes, 3D trophy & sparkles on score/leaderboard screens).
+- Verified sustained > 30 FPS on real `/dev/fb0` and **58/58** tests passing.

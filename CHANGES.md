@@ -232,3 +232,9 @@ Filesystem      Size  Used Avail Use% Mounted on
 - Added `'উইজ'`/`'উইস'`/`'খিলি'` phonetic fixes in `skills.py` so glued `'উইজখিলি'` reliably triggers Solo Quiz.
 - Wired auto-queueing, background sync, and Staff Dashboard `Auto-Learn Queue` + `Sync & Learn Now (Gemini)` button into `main.py` and `dashboard.py`.
 - Added `tests/test_learner.py` (57/57 unit & integration tests passing).
+
+## 2026-12-22 — Autonomous Gemini Native-Bangla Conversation Trainer Agent (`trainer.py`)
+- Created `trainer.py` (`MituConversationTrainer`): simulates realistic Bangladeshi exhibition visitors (kids, teenagers, parents) across 6 context-aware themes, probes `MituBrain`, and coaches Mitu with natural colloquial Bangladeshi Bangla replies + 5 paraphrases + keywords + automatic `bn-IN-TanishaaNeural` WAV synthesis + `MituBrain.reload()`.
+- Runs automatically every 15 minutes when online & idle (safe daily cap: 24/day) and via CLI (`venv/bin/python trainer.py --count 3`).
+- Wired into `main.py` and Staff Web Dashboard (`:8080`) with `Gemini Trainer` counter, `Train Now` button, and `Auto: ON/OFF` toggle.
+- Added `tests/test_trainer.py` (58/58 unit & integration tests passing).

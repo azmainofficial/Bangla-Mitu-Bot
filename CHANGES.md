@@ -196,3 +196,10 @@ Filesystem      Size  Used Avail Use% Mounted on
 - Features: Live status & hardware/thermal/RSS panel, Remote Staff Control Pad (`Start Quiz`, `2P Battle`, `Attract`, `1/2/3`, `Yes/No`, `Reset`, `Pause`, `Music`, `Clear Top5`), live USB-safe tuning sliders persisted to `config.yaml`, and Quick FAQ viewer/editor for `knowledge.yaml`.
 - Stored staff PIN outside git in `/etc/mitu-dashboard.env` (`chmod 640`, `root:azmain`).
 - Wired into `main.py` and `config.yaml`; added `tests/test_dashboard.py` (43/43 unit tests passing); verified live HTTP load & control latency (< 20ms).
+
+## 2026-12-22 — Phase V2-4: 2-Player Battle Mode, SQLite Analytics & Idle Leaderboard Rotation
+- Added `storage.py` (`MituStorage` on `data/mitu_stats.db`, WAL mode, privacy-strict: zero camera frames or audio recordings saved) with `sessions`, `question_stats`, and `leaderboard` tables.
+- Added 7 `battle_*` lines to `script.yaml` and synthesized them in `bn-IN-TanishaaNeural` (`ALL_217_VOICE_121_NUMBERS_AND_4_SFX_DONE`).
+- Added `MituController.run_battle_round()` (3 questions per team, live 2P Purple vs Teal split scoreboard, sudden-death tie-breaker, winner fanfare), triggered via voice (`"দুজন খেলব"`/`"ব্যাটেল"`) or the Staff Dashboard `2P Battle` button.
+- Added Idle Leaderboard Rotation (every 2nd idle attract cycle displays today's Top-5 Leaderboard) and wired live SQLite stats + leaderboard clear into the Staff Web Dashboard.
+- Added `tests/test_storage_and_battle.py` (45/45 unit tests passing); verified `piku.service` live with `data/mitu_stats.db`.

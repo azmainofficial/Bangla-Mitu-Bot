@@ -32,6 +32,7 @@ from fb import Framebuffer
 from intents import match_answer, match_yes_no
 from keypad import StaffKeypad
 from quiz_screen import QuizScreen
+from storage import MituStorage
 from vision import VisionTracker
 
 logging.basicConfig(
@@ -177,6 +178,8 @@ class MituController:
         brain: Optional[Any] = None,
         play_number_clips_fn: Optional[Callable[[Sequence[str]], None]] = None,
         set_subtitle_fn: Optional[Callable[[str, float], None]] = None,
+        storage: Optional[Any] = None,
+        set_battle_scores_fn: Optional[Callable[[Optional[Tuple[int, int, int]]], None]] = None,
     ) -> None:
         self.script = script
         self.cfg = cfg
@@ -191,6 +194,8 @@ class MituController:
         self.brain = brain
         self.play_number_clips = play_number_clips_fn
         self.set_subtitle = set_subtitle_fn or (lambda _t, _ttl=4.0: None)
+        self.storage = storage
+        self.set_battle_scores = set_battle_scores_fn or (lambda _b: None)
 
         ccfg = cfg.get("conversation", {})
         self.q_per_round = int(ccfg.get("questions_per_round", 3))
@@ -337,6 +342,8 @@ class MituController:
                         break
                     if self.brain is not None:
                         chat_action = self._try_chat_reply(text, summary, allow_fallback=False)
+                        if chat_action == "battle":
+                            return self.run_battle_round()
                         if chat_action in ("yes", "no"):
                             decision = chat_action
                             break
@@ -349,6 +356,8 @@ class MituController:
                     self.set_eye("speaking")
                     self.play_clip(self._pick_variant("ask_quiz"))
 
+            if decision == "battle":
+                return self.run_battle_round()
             if decision != "yes":
                 summary["exit_reason"] = "declined_quiz" if decision == "no" else "ask_quiz_silence_2x"
                 self._do_bye()
@@ -401,6 +410,17 @@ class MituController:
 
                 summary["completed"] = True
                 summary["exit_reason"] = "completed"
+                if self.storage is not None:
+                    sid = self.storage.record_session(
+                        mode="solo",
+                        score=summary["score"],
+                        questions_answered=summary["questions_asked"],
+                        duration_sec=0.0,
+                        exit_reason="completed",
+                        completed=True,
+                    )
+                    if summary["score"] > 0:
+                        self.storage.add_leaderboard_entry(f"খেলোয়াড় #{sid}", summary["score"], mode="solo")
                 self._do_bye()
                 return summary
 
@@ -456,6 +476,8 @@ class MituController:
             # REVEAL
             self.state = "REVEAL"
             is_right = (chosen == int(q["answer"]))
+            if self.storage is not None:
+                self.storage.record_question_result(qid, is_right)
             if is_right:
                 score += 1
                 streak += 1
@@ -483,6 +505,161 @@ class MituController:
         self.current_question = None
         return score
 
+    def _ask_battle_question(self, q: Dict[str, Any], summary: Dict[str, Any]) -> Optional[bool]:
+        """Ask one battle question; returns True if correct, False if wrong, None on 2x silence."""
+        qid = q["id"]
+        self.current_question = q
+        summary["questions_asked"] += 1
+        summary["question_ids"].append(qid)
+        self.state = "QUESTION"
+        self.set_eye("battle")
+        self.show_quiz(q, None, False)
+        self.play_clip(f"q_{qid}")
+
+        self.state = "LISTEN"
+        chosen: Optional[int] = None
+        for attempt in range(2):
+            src, text, kp = self._listen_event(f"B:{qid}", summary)
+            if src == "keypad" and kp is not None and kp[0] == "answer":
+                chosen = int(kp[1])
+                summary["transcripts"].append((f"B:{qid}", f"keypad:{chosen+1}"))
+                break
+            if src == "voice" and text:
+                summary["transcripts"].append((f"B:{qid}", text))
+                chosen = match_answer(text, q["options"])
+                if chosen is not None:
+                    break
+            if attempt == 0:
+                self.set_eye("speaking")
+                self.play_clip(self._pick_variant("repeat"))
+
+        if chosen is None:
+            self.current_question = None
+            self.show_quiz(None, None, False)
+            return None
+
+        self.state = "REVEAL"
+        is_right = (chosen == int(q["answer"]))
+        if self.storage is not None:
+            self.storage.record_question_result(qid, is_right)
+        self.set_eye("correct" if is_right else "wrong")
+        self.show_quiz(q, chosen, True)
+        self.play_sfx("correct" if is_right else "miss")
+        self.play_clip(self._pick_variant("correct" if is_right else "wrong"))
+        self.play_clip(f"q_{qid}_reveal")
+        self.sleep(0.6)
+        self.current_question = None
+        return is_right
+
+    def run_battle_round(self) -> Dict[str, Any]:
+        """2-Player Battle Mode: 3 questions each (6 total) + sudden-death tie-breaker."""
+        t0 = time.monotonic()
+        summary: Dict[str, Any] = {
+            "mode": "battle",
+            "p1_score": 0,
+            "p2_score": 0,
+            "score": 0,
+            "tie_breaker": False,
+            "winner": None,
+            "questions_asked": 0,
+            "question_ids": [],
+            "transcripts": [],
+            "completed": False,
+            "exit_reason": "unknown",
+        }
+        try:
+            self.state = "BATTLE"
+            self.set_eye("battle")
+            self.show_score(None)
+            self.play_clip("battle_start")
+
+            all_qs = list(self.script["questions"])
+            self.rng.shuffle(all_qs)
+            main_qs = all_qs[:6]
+            spare_qs = all_qs[6:8]
+
+            p1 = 0
+            p2 = 0
+            for idx, q in enumerate(main_qs):
+                player = 1 if (idx % 2 == 0) else 2
+                self.set_battle_scores((p1, p2, player))
+                self.set_eye("battle")
+                self.play_clip("battle_p1_turn" if player == 1 else "battle_p2_turn")
+                res = self._ask_battle_question(q, summary)
+                if res is None:
+                    summary["exit_reason"] = "battle_silence_2x"
+                    break
+                if res:
+                    if player == 1:
+                        p1 += 1
+                    else:
+                        p2 += 1
+                self.set_battle_scores((p1, p2, player))
+
+            # Sudden-death tie-breaker if scores are equal after full 6 questions
+            if summary["exit_reason"] == "unknown" and p1 == p2 and len(spare_qs) >= 2:
+                summary["tie_breaker"] = True
+                self.set_eye("excited")
+                self.play_clip("battle_tie")
+                for player, q in ((1, spare_qs[0]), (2, spare_qs[1])):
+                    self.set_battle_scores((p1, p2, player))
+                    self.play_clip("battle_p1_turn" if player == 1 else "battle_p2_turn")
+                    res = self._ask_battle_question(q, summary)
+                    if res:
+                        if player == 1:
+                            p1 += 1
+                        else:
+                            p2 += 1
+                    self.set_battle_scores((p1, p2, player))
+
+            summary["p1_score"] = p1
+            summary["p2_score"] = p2
+            summary["score"] = max(p1, p2)
+            self.show_quiz(None, None, False)
+            self.set_battle_scores(None)
+
+            if summary["exit_reason"] == "unknown":
+                summary["completed"] = True
+                summary["exit_reason"] = "completed"
+                self.set_eye("excited")
+                self.play_sfx("cheer")
+                if p1 > p2:
+                    summary["winner"] = "p1"
+                    self.play_clip("battle_p1_win")
+                elif p2 > p1:
+                    summary["winner"] = "p2"
+                    self.play_clip("battle_p2_win")
+                else:
+                    summary["winner"] = "draw"
+                    self.play_clip("battle_draw")
+
+            if self.storage is not None:
+                sid = self.storage.record_session(
+                    mode="battle",
+                    score=p1,
+                    p2_score=p2,
+                    questions_answered=summary["questions_asked"],
+                    duration_sec=round(time.monotonic() - t0, 1),
+                    exit_reason=summary["exit_reason"],
+                    completed=summary["completed"],
+                )
+                if summary["completed"] and max(p1, p2) > 0:
+                    w_lbl = f"দল ১ (#{sid})" if p1 >= p2 else f"দল ২ (#{sid})"
+                    self.storage.add_leaderboard_entry(w_lbl, min(3, max(p1, p2)), mode="battle")
+
+            self._do_bye()
+            return summary
+        except ResetToIdle:
+            self.set_battle_scores(None)
+            self._return_idle()
+            summary["exit_reason"] = "keypad_reset"
+            return summary
+        except VisitorLeft:
+            self.set_battle_scores(None)
+            self._return_idle()
+            summary["exit_reason"] = "visitor_left"
+            return summary
+
     def _try_chat_reply(
         self,
         text: str,
@@ -502,7 +679,9 @@ class MituController:
         )
         summary.setdefault("chat_turns", 0)
         if reply.kind == "skill_mode":
-            if reply.mode_action in ("quiz", "battle"):
+            if reply.mode_action == "battle":
+                return "battle"
+            if reply.mode_action == "quiz":
                 return "yes"
             if reply.mode_action == "bye":
                 return "no"
@@ -545,7 +724,7 @@ class MituController:
                 if yn in ("yes", "no"):
                     return yn
                 act = self._try_chat_reply(text, summary, allow_fallback=True)
-                if act in ("yes", "no"):
+                if act in ("yes", "no", "battle"):
                     return act
             else:
                 return "no"
@@ -612,7 +791,10 @@ class MituRuntime:
         self._last_transcript = ""
         self._paused = False
         self._force_attract = False
-        self._leaderboard_today: List[Tuple[str, int]] = []
+        self._attract_count = 0
+        self._battle_scores: Optional[Tuple[int, int, int]] = None
+        self._leaderboard_view: Optional[List[Tuple[str, int]]] = None
+        self.storage = MituStorage()
         log.info("Models loaded in %.1fs (parallel boot)", time.monotonic() - t_boot)
 
         self._ui_lock = threading.Lock()
@@ -641,6 +823,8 @@ class MituRuntime:
             brain=self.brain,
             play_number_clips_fn=self._play_number_clips,
             set_subtitle_fn=self.face.set_subtitle,
+            storage=self.storage,
+            set_battle_scores_fn=self._set_battle_scores,
         )
 
         dash_cfg = self.cfg.get("dashboard", {})
@@ -705,6 +889,10 @@ class MituRuntime:
     def _set_score_view(self, score: Optional[int]) -> None:
         with self._ui_lock:
             self._score_view = score
+
+    def _set_battle_scores(self, scores: Optional[Tuple[int, int, int]]) -> None:
+        with self._ui_lock:
+            self._battle_scores = scores
 
     def _touch_heartbeat(self) -> None:
         self._main_heartbeat = time.monotonic()
@@ -779,11 +967,7 @@ class MituRuntime:
                 "padding_left": int(self.fb.padding_left),
                 "silence_timeout_sec": round(float(self.controller.silence_sec), 1),
             },
-            "stats": {
-                "visitors_today": self._rounds_done,
-                "completed_today": self._completed_rounds,
-                "leaderboard": list(self._leaderboard_today),
-            },
+            "stats": self.storage.get_today_summary(),
         }
 
     def _dashboard_control(self, action: str) -> Dict[str, Any]:
@@ -793,8 +977,8 @@ class MituRuntime:
             return {"ok": True, "message": "Starting Solo Quiz"}
         if action == "start_battle":
             self._paused = False
-            self.keypad.push("yes", None)
-            return {"ok": True, "message": "Starting Quiz / Battle"}
+            self.keypad.push("battle", None)
+            return {"ok": True, "message": "Starting 2P Battle Mode"}
         if action == "attract":
             self._force_attract = True
             return {"ok": True, "message": "Attract queued"}
@@ -812,7 +996,7 @@ class MituRuntime:
             self.audio.music_runtime_enabled = not self.audio.music_runtime_enabled
             return {"ok": True, "message": "Music ON" if self.audio.music_runtime_enabled else "Music OFF"}
         if action == "reset_leaderboard":
-            self._leaderboard_today.clear()
+            self.storage.clear_today_leaderboard()
             return {"ok": True, "message": "Today's leaderboard cleared"}
         return {"ok": False, "error": f"Unknown action: {action}"}
 
@@ -871,6 +1055,8 @@ class MituRuntime:
                 l_to = self._listen_timeout
                 err_img = self._error_img
                 score = self._score_view
+                b_scores = self._battle_scores
+                lb_view = self._leaderboard_view
             if q is not None:
                 img = self.quiz_screen.render_question(
                     q,
@@ -881,9 +1067,12 @@ class MituRuntime:
                     listen_elapsed=l_el,
                     listen_timeout=l_to,
                     question_elapsed=q_el,
+                    battle_scores=b_scores,
                 )
             elif err_img is not None:
                 img = err_img
+            elif lb_view is not None:
+                img = self.quiz_screen.render_leaderboard(lb_view, now=t0)
             elif score is not None:
                 img = self.quiz_screen.render_score(score, now=t0)
             else:
@@ -942,15 +1131,31 @@ class MituRuntime:
 
                 now = time.monotonic()
                 kp = self.keypad.poll()
-                force_start = kp is not None and kp[0] in ("yes", "answer")
+                force_battle = kp is not None and kp[0] == "battle"
+                force_start = force_battle or (kp is not None and kp[0] in ("yes", "answer"))
                 if self._paused and not force_start:
                     time.sleep(0.15)
                     continue
                 if not force_start:
                     if self._force_attract or (now >= next_attract and not self.vision.has_face_recently(max_age=2.0)):
                         self._force_attract = False
-                        log.info("IDLE attract line -> lively eyes, mic muted during playback")
-                        self.controller.idle_attract()
+                        self._attract_count += 1
+                        show_lb = (self._attract_count % 2 == 0)
+                        if show_lb:
+                            lb = self.storage.get_today_leaderboard(limit=5)
+                            with self._ui_lock:
+                                self._leaderboard_view = lb
+                            log.info("IDLE attract #%d -> showing Top-5 Leaderboard (%d entries)", self._attract_count, len(lb))
+                        else:
+                            log.info("IDLE attract #%d -> lively eyes, mic muted during playback", self._attract_count)
+                        try:
+                            self.controller.idle_attract()
+                            if show_lb:
+                                time.sleep(2.5)
+                        finally:
+                            if show_lb:
+                                with self._ui_lock:
+                                    self._leaderboard_view = None
                         log.info("Attract finished -> back to idle")
                         next_attract = time.monotonic() + self.controller.next_attract_delay()
                         continue
@@ -958,9 +1163,9 @@ class MituRuntime:
                         time.sleep(0.1)
                         continue
 
-                log.info("Visitor detected! Starting round %d...", len(results) + 1)
+                log.info("Starting %s round %d...", "2P BATTLE" if force_battle else "SOLO", len(results) + 1)
                 self.keypad.clear()
-                res = self.controller.run_single_round()
+                res = self.controller.run_battle_round() if force_battle else self.controller.run_single_round()
                 results.append(res)
                 self._rounds_done += 1
                 if res.get('completed'):
@@ -978,6 +1183,7 @@ class MituRuntime:
             self.audio.close()
             self.vision.stop()
             self.keypad.close()
+            self.storage.close()
             self.fb.close()
         return results
 

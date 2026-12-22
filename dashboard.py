@@ -155,7 +155,12 @@ DASHBOARD_HTML = """<!doctype html>
     <div class="kv"><span class="muted">Visitors / Completed</span><strong id="v-stats">0 / 0</strong></div>
     <div class="kv"><span class="muted">KB Entries</span><strong id="v-kb">0</strong></div>
     <div class="kv"><span class="muted">Auto-Learn Queue</span><strong id="v-lq">0 pending / 0 learned</strong></div>
-    <button class="primary" style="width:100%;margin-top:6px" onclick="ctrl('sync_learn')">Sync &amp; Learn Now (Gemini)</button>
+    <div class="kv"><span class="muted">Gemini Trainer</span><strong id="v-tr">0 / 24 today</strong></div>
+    <div style="display:flex;gap:6px;margin-top:6px">
+      <button class="primary" style="flex:1" onclick="ctrl('sync_learn')">Sync Queue</button>
+      <button class="teal" style="flex:1" onclick="ctrl('train_now')">Train Now</button>
+      <button id="btn-tr" onclick="ctrl('toggle_trainer')">Auto: ON</button>
+    </div>
     <h2 style="margin-top:12px">Add Bangla Q&amp;A (knowledge.yaml)</h2>
     <input id="fq-id" type="text" placeholder="Short ID (e.g. cj_booth_floor)">
     <input id="fq-q" type="text" placeholder="Question in Bangla">
@@ -225,6 +230,9 @@ async function poll(){
     $('v-stats').textContent=`${st.visitors_today||0} / ${st.completed_today||0}`;
     const lq=d.learning||{};
     $('v-lq').textContent=`${lq.pending||0} pending / ${lq.learned||0} learned (${lq.status||'idle'})`;
+    const tr=d.trainer||{};
+    $('v-tr').textContent=`${tr.trained_today||0} / ${tr.daily_cap||24} today (${tr.status||'idle'})`;
+    $('btn-tr').textContent=tr.enabled?'Auto: ON':'Auto: OFF';
     $('btn-pause').textContent=d.paused?'Resume':'Pause';
     $('btn-music').textContent=d.music_enabled?'Music: ON':'Music: OFF';
     if(!tuningLoaded && d.tuning){

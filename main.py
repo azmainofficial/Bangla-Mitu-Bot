@@ -33,6 +33,7 @@ from intents import match_answer, match_yes_no
 from keypad import StaffKeypad
 from quiz_screen import QuizScreen
 from learner import MituAutoLearner
+from trainer import MituConversationTrainer
 from storage import MituStorage
 from vision import VisionTracker
 
@@ -919,6 +920,10 @@ class MituRuntime:
         self._leaderboard_view: Optional[List[Tuple[str, int]]] = None
         self.storage = MituStorage()
         self.learner = MituAutoLearner(storage=self.storage, brain=self.brain)
+        self.trainer = MituConversationTrainer(
+            brain=self.brain,
+            is_idle_fn=lambda: self.controller.state == "IDLE",
+        )
         log.info("Models loaded in %.1fs (parallel boot)", time.monotonic() - t_boot)
 
         self._ui_lock = threading.Lock()
@@ -1094,6 +1099,12 @@ class MituRuntime:
             },
             "stats": self.storage.get_today_summary(),
             "learning": {**self.storage.get_queue_stats(), "status": self.learner.last_sync_status},
+            "trainer": {
+                "enabled": self.trainer.enabled,
+                "trained_today": self.trainer.trained_today,
+                "daily_cap": self.trainer.daily_cap,
+                "status": self.trainer.last_status,
+            },
         }
 
     def _dashboard_control(self, action: str) -> Dict[str, Any]:
@@ -1137,6 +1148,12 @@ class MituRuntime:
         if action == "sync_learn":
             threading.Thread(target=self.learner.sync_now, kwargs={"max_items": 5}, daemon=True).start()
             return {"ok": True, "message": "Syncing unknown queue with Gemini..."}
+        if action == "train_now":
+            threading.Thread(target=self.trainer.train_cycle, kwargs={"count": 3, "force": True}, daemon=True).start()
+            return {"ok": True, "message": "Gemini Trainer coaching Mitu in Bangla..."}
+        if action == "toggle_trainer":
+            self.trainer.enabled = not self.trainer.enabled
+            return {"ok": True, "message": "Auto-Trainer ON" if self.trainer.enabled else "Auto-Trainer OFF"}
         return {"ok": False, "error": f"Unknown action: {action}"}
 
     def _dashboard_tuning(self, body: Dict[str, Any]) -> Dict[str, Any]:
@@ -1227,6 +1244,7 @@ class MituRuntime:
         if self.dashboard is not None:
             self.dashboard.start()
         self.learner.start()
+        self.trainer.start()
         ui_thread = threading.Thread(target=self._render_loop, name="MituUI", daemon=True)
         ui_thread.start()
         sd_notify("READY=1")
@@ -1332,6 +1350,7 @@ class MituRuntime:
             self.audio.close()
             self.vision.stop()
             self.keypad.close()
+            self.trainer.stop()
             self.learner.stop()
             self.storage.close()
             self.fb.close()

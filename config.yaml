@@ -7,7 +7,7 @@ display:
   font_bold: /usr/share/fonts/truetype/noto/NotoSansBengali-Bold.ttf
   fps_target: 28
   logo: logo.png
-  padding_left: 19
+  padding_left: 22
 audio:
   mic_name: C270
   speaker_name: default
@@ -17,11 +17,11 @@ audio:
   highpass_hz: 100
   vad_threshold: 0.5
   speaker_card: Headphones
-  voice_gain: 1.35
+  voice_gain: 1.4
 music:
   enabled: true
   file: assets/music/ambient_loop.wav
-  volume: 0.15
+  volume: 0.3
   duck_ratio: 0.25
   fade_ms: 300
 vision:

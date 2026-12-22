@@ -337,6 +337,10 @@ class MituController:
                         break
                 elif src == "voice" and text:
                     summary["transcripts"].append(("ASK_QUIZ", text))
+                    if self.brain is not None:
+                        pre = self.brain.answer(text)
+                        if pre.kind == "skill_mode" and pre.mode_action == "battle":
+                            return self.run_battle_round()
                     decision = match_yes_no(text, self.script["intents"])
                     if decision in ("yes", "no"):
                         break

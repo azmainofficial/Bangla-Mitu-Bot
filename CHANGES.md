@@ -203,3 +203,9 @@ Filesystem      Size  Used Avail Use% Mounted on
 - Added `MituController.run_battle_round()` (3 questions per team, live 2P Purple vs Teal split scoreboard, sudden-death tie-breaker, winner fanfare), triggered via voice (`"দুজন খেলব"`/`"ব্যাটেল"`) or the Staff Dashboard `2P Battle` button.
 - Added Idle Leaderboard Rotation (every 2nd idle attract cycle displays today's Top-5 Leaderboard) and wired live SQLite stats + leaderboard clear into the Staff Web Dashboard.
 - Added `tests/test_storage_and_battle.py` (45/45 unit tests passing); verified `piku.service` live with `data/mitu_stats.db`.
+
+## 2026-12-22 — Phase V2-6: Hardening, 51-Test Integration Suite & Live Health Verification
+- Added `tests/test_v2_integration.py` verifying all 217 voice WAVs + 121 number/time stitch WAVs + 4 SFX (22050 Hz mono PCM int16), brand/secret hygiene, live ONNX `MituBrain`, chat-to-quiz & chat-to-battle flows, and `play_wav_sequence`.
+- Fixed `ASK_QUIZ` intent ordering in `main.py` so `"দুজন খেলব"` triggers 2-Player Battle before generic `"খেলব"` (`yes`) matches Solo Quiz.
+- Preserved owner's live dashboard tuning in `config.yaml` (`padding_left: 22`, `voice_gain: 1.4`, `music.volume: 0.3`).
+- Verified **51/51** unit & integration tests passing (`8.56s`), `piku.service` active, CPU `45.7C`, `6.4 GiB` RAM free, `23 GB` disk free, `0` USB disconnects, and all hardware (`camera_ok`, `mic_ok`, `speaker_ok`) healthy.

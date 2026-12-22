@@ -213,12 +213,17 @@ class EyeFace:
                 p.bot_lid_l = 0.55
 
         elif self.state == "speaking":
-            amp = self.loudness if self.loudness > 0.02 else (0.35 + 0.35 * abs(math.sin(dt * 9.0)))
-            p.scale_x = 1.0 + 0.07 * amp
-            p.scale_y = 1.0 - 0.07 * amp
-            p.offset_y = -6.0 * amp
-            p.bot_lid_l = p.bot_lid_r = 0.22 * amp
-            p.blush = 0.45
+            # Smooth, calm conversational eye motion with natural periodic blinks (no jitter)
+            p.scale_x = 1.03
+            p.scale_y = 1.01
+            p.offset_x = 5.0 * math.sin(dt * 1.1)
+            p.offset_y = -3.5 * math.sin(dt * 2.1)
+            p.blush = 0.55
+            if now >= self._next_blink:
+                self._blink_end = now + 0.14
+                self._next_blink = now + random.uniform(3.0, 5.2)
+            if now < self._blink_end:
+                p.top_lid_l = p.top_lid_r = 0.94
 
         elif self.state == "listening":
             p.scale_x = 1.07
@@ -344,22 +349,44 @@ class EyeFace:
             d.ellipse([x0 - ew * 0.14, arch_top, x1 + ew * 0.14, y1 + eh * 0.55], fill=BG)
             d.rectangle([x0 - 6, y1 - 2, x1 + 6, y1 + eh * 0.6], fill=BG)
 
+    def _draw_talking_mouth(self, d: ImageDraw.ImageDraw, y_center: int) -> None:
+        """Smooth 2D cartoon smiling mouth that opens gently in sync with voice."""
+        cx = self.WIDTH // 2
+        amp = max(0.0, min(1.0, self._smooth_amp))
+        mw = int(52 + 12 * amp)
+        mh = int(6 + 26 * amp)
+
+        if mh <= 10:
+            # Cute closed happy smile curve between words
+            d.arc([cx - mw // 2, y_center - 16, cx + mw // 2, y_center + 14], start=15, end=165, fill=CYAN_OUTLINE, width=5)
+            return
+
+        # Smooth open 2D rounded D-mouth (flat/gently curved top, rounded bottom)
+        x0, x1 = cx - mw // 2, cx + mw // 2
+        y0, y1 = y_center - mh // 3, y_center + (2 * mh) // 3
+        rad = min(mh // 2, 16)
+        d.rounded_rectangle([x0, y0, x1, y1], radius=rad, fill=CYAN_OUTLINE, outline=CYAN_OUTLINE, width=2)
+        # Cute soft pink inner tongue highlight near bottom of open mouth
+        if mh >= 16:
+            tw = int(mw * 0.54)
+            th = max(6, int(mh * 0.40))
+            d.ellipse([cx - tw // 2, y1 - th - 2, cx + tw // 2, y1 - 2], fill=BLUSH_PINK)
+
     def _draw_waveform(self, d: ImageDraw.ImageDraw, now: float, y_center: int) -> None:
-        bars = 13
-        bar_w = 8
-        gap = 6
+        bars = 9
+        bar_w = 10
+        gap = 8
         total_w = bars * bar_w + (bars - 1) * gap
         x_start = (self.WIDTH - total_w) // 2
-        amp = max(0.14, self._smooth_amp)
-        is_listen = self.state == "listening"
+        amp = max(0.18, self._smooth_amp)
         for i in range(bars):
             dist = abs(i - (bars - 1) / 2.0) / ((bars - 1) / 2.0)
-            env = max(0.25, 1.0 - 0.72 * dist * dist)
-            wave = 0.55 + 0.45 * math.sin(now * (10.0 if is_listen else 13.0) + i * 0.85)
-            h = max(4, int(24 * amp * env * wave))
+            env = max(0.28, 1.0 - 0.68 * dist * dist)
+            wave = 0.55 + 0.45 * math.sin(now * 6.5 + i * 0.75)
+            h = max(6, int(22 * amp * env * wave))
             x0 = x_start + i * (bar_w + gap)
-            col = TEAL if (is_listen and i % 2 == 0) else CYAN
-            d.rounded_rectangle([x0, y_center - h // 2, x0 + bar_w, y_center + h // 2], radius=3, fill=col)
+            col = TEAL if (i % 2 == 0) else CYAN
+            d.rounded_rectangle([x0, y_center - h // 2, x0 + bar_w, y_center + h // 2], radius=4, fill=col)
 
     def _draw_subtitle_pill(self, d: ImageDraw.ImageDraw, text: str) -> None:
         if not text or self._font_sub is None:
@@ -387,17 +414,24 @@ class EyeFace:
         if now is None:
             now = time.monotonic()
 
+        # Smooth amplitude first (gentle attack/decay so mouth never jitters)
+        if self.state == "speaking":
+            raw_amp = self.loudness if self.loudness > 0.03 else (0.14 + 0.16 * (0.5 + 0.5 * math.sin(now * 4.8)))
+        else:
+            raw_amp = self.loudness
+        amp_k = 0.26 if raw_amp > self._smooth_amp else 0.14
+        self._smooth_amp = _lerp(self._smooth_amp, min(1.0, raw_amp), amp_k)
+
         target = self._compute_target(now)
         alpha = _ease_out_cubic((now - self.state_t0) / self.transition_dur)
-        k = max(0.30, alpha)
+        k = 0.28 if self.state == "speaking" else max(0.30, min(0.65, alpha))
         for field in self._cur.__dict__:
             v0 = getattr(self._cur, field)
             vt = getattr(target, field)
             setattr(self._cur, field, _lerp(v0, vt, k))
 
-        self._smooth_gx = _lerp(self._smooth_gx, self.gaze_x * 16.0, 0.25)
-        self._smooth_gy = _lerp(self._smooth_gy, self.gaze_y * 10.0, 0.25)
-        self._smooth_amp = _lerp(self._smooth_amp, self.loudness, 0.35)
+        self._smooth_gx = _lerp(self._smooth_gx, self.gaze_x * 16.0, 0.22)
+        self._smooth_gy = _lerp(self._smooth_gy, self.gaze_y * 10.0, 0.22)
 
         img = Image.new("RGB", (self.WIDTH, self.HEIGHT), BG)
         d = ImageDraw.Draw(img)
@@ -453,7 +487,9 @@ class EyeFace:
                 d.rectangle([cx_p - sz, cy_p - sz // 2, cx_p + sz, cy_p + sz // 2], fill=col)
 
         has_sub = bool(self._subtitle_text and now < self._subtitle_until and self._font_sub is not None)
-        if self.state in ("listening", "speaking"):
+        if self.state == "speaking":
+            self._draw_talking_mouth(d, y_center=258 if has_sub else 274)
+        elif self.state == "listening":
             self._draw_waveform(d, now, y_center=264 if has_sub else 292)
         if has_sub:
             self._draw_subtitle_pill(d, self._subtitle_text)

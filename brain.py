@@ -27,7 +27,7 @@ import onnxruntime as ort
 import yaml
 from tokenizers import Tokenizer
 
-from skills import SkillResult, check_skills
+from skills import SkillResult, check_skills, normalize_asr_bn
 
 log = logging.getLogger("mitu.brain")
 
@@ -49,8 +49,12 @@ _STOPWORDS = {
 _MORE_TRIGGERS = (
     "আরও বলো", "আরো বলো", "আরও বল", "আরো বল", "আরও জানতে চাই", "আরো জানতে চাই",
     "আরেকটু বলো", "তারপর", "তারপর কী", "তারপর কি", "হ্যাঁ বলো", "হ্যাঁ শোনাও",
-    "আর কিছু বলো", "বিস্তারিত বলো", "আরেকটা বলো",
+    "আর কিছু বলো", "বিস্তারিত বলো", "আরেকটা বলো", "বলো তো",
 )
+
+_CONTINUE_ACKS = {
+    "ওকে", "আচ্ছা", "ঠিক আছে", "হ্যাঁ", "হুম", "হুঁ", "চলো", "বলো", "জি", "জ্বি", "বেশ", "বাহ", "দারুণ",
+}
 
 _CATEGORY_ROTATE_TRIGGERS = [
     ("joke", ("জোকস", "জোক", "কৌতুক", "হাসির কথা", "মজার কথা")),
@@ -61,9 +65,7 @@ _CATEGORY_ROTATE_TRIGGERS = [
 
 
 def normalize_bn(text: str) -> str:
-    t = unicodedata.normalize("NFC", text or "").strip().lower()
-    t = re.sub(r"[?,।!.\"'`()\[\]:;—\-]+", " ", t)
-    return re.sub(r"\s+", " ", t).strip()
+    return normalize_asr_bn(text)
 
 
 def content_tokens(text: str) -> List[str]:
@@ -339,7 +341,11 @@ class MituBrain:
 
         # Tier 2: Stateful multi-turn follow-ups & rotating entertainment categories (< 1ms)
         if state is not None and q_norm:
-            if any(trig in q_norm for trig in _MORE_TRIGGERS):
+            is_continue = (
+                any(trig in q_norm for trig in _MORE_TRIGGERS)
+                or q_norm in _CONTINUE_ACKS
+            )
+            if is_continue:
                 # 2a. Explicit followup chain from last entry
                 if state.pending_followup_id and state.pending_followup_id in self.entries_by_id:
                     nxt = self.entries_by_id[state.pending_followup_id]
@@ -349,6 +355,10 @@ class MituBrain:
                     nxt = self._pick_unseen_from_category(state.last_category, state)
                     if nxt is not None and nxt["id"] != state.last_entry_id:
                         return self._entry_to_reply(nxt, state, 0.95, 1.0, 1.0, (time.monotonic() - t0) * 1000.0, is_followup=True)
+                for fallback_cat in ("fact", "joke", "riddle"):
+                    nxt = self._pick_unseen_from_category(fallback_cat, state)
+                    if nxt is not None:
+                        return self._entry_to_reply(nxt, state, 0.90, 1.0, 1.0, (time.monotonic() - t0) * 1000.0, is_followup=True)
 
             # 2c. "আরেকটা জোকস / ধাঁধা / তথ্য / গল্প" -> rotate cleanly without repeating!
             if any(w in q_norm for w in ("আরেকটা", "আরেকটি", "নতুন", "আরো একটা", "আরও একটা")):

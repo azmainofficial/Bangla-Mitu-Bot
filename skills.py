@@ -51,6 +51,7 @@ _WEEKDAYS_BN = {
 
 _QUIZ_TRIGGERS = (
     "কুইজ খেল", "কুইজ শুরু", "কুইজ দাও", "কুইজ করি", "খেলা খেল",
+    "খেলি চলো", "খেলে চলো", "চলো খেলি", "চলো খেলে", "এটা খেলি",
     "প্রশ্ন করো", "কুইজ", "quiz",
 )
 _BATTLE_TRIGGERS = (
@@ -75,10 +76,35 @@ _OP_PATTERNS = [
 ]
 
 
-def _norm(text: str) -> str:
+_ASR_PHONETIC_FIXES = (
+    ("কুইস", "কুইজ"),
+    ("কুইচ", "কুইজ"),
+    ("কুইছ", "কুইজ"),
+    ("কোইজ", "কুইজ"),
+    ("কুয়েজ", "কুইজ"),
+    ("বেটেল", "ব্যাটেল"),
+    ("ব্যাটল", "ব্যাটেল"),
+    ("ব্যাটাল", "ব্যাটেল"),
+    ("রবোটিক", "রোবটিক্স"),
+    ("রোবটিক ", "রোবটিক্স "),
+    ("জকস", "জোকস"),
+    ("চোকস", "জোকস"),
+    ("কৈতুক", "কৌতুক"),
+)
+
+
+def normalize_asr_bn(text: str) -> str:
     t = unicodedata.normalize("NFC", text or "").strip().lower()
-    t = re.sub(r"[?,।!.\"'`]+", " ", t)
-    return re.sub(r"\s+", " ", t).strip()
+    t = re.sub(r"[?,।!.\"'`()\[\]:;—\-]+", " ", t)
+    t = re.sub(r"\s+", " ", t).strip()
+    for src, dst in _ASR_PHONETIC_FIXES:
+        t = t.replace(src, dst)
+    t = re.sub(r"\bরোবটিক\b", "রোবটিক্স", t)
+    return t
+
+
+def _norm(text: str) -> str:
+    return normalize_asr_bn(text)
 
 
 def to_bn_digits(n: int) -> str:

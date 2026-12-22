@@ -216,3 +216,11 @@ Filesystem      Size  Used Avail Use% Mounted on
 - Added `chat_greet` lines to `script.yaml` and synthesized all 121 new WAVs in `bn-IN-TanishaaNeural` (`ALL_338_VOICE_121_NUMBERS_AND_4_SFX_DONE`).
 - Added `MituController.run_chat_first_round()` (continuous up-to-15-turn open Bangla conversation with instant jump to Solo Quiz or 2P Battle) alongside `quiz_first`, controlled live via `Mode: Chat` / `Mode: Quiz` / `Start Chat` buttons on the Staff Web Dashboard (`:8080`) and persisted to `config.yaml`.
 - Verified **53/53** unit & integration tests passing and live mode switching on `:8080`.
+
+## 2026-12-22 — Live-Log ASR Phonetic Fixes, Conversational Continuation & Faster Listen Turnaround
+- Inspected live `journalctl` session logs and fixed 4 real-world gaps:
+  1. Added `normalize_asr_bn()` in `skills.py`/`brain.py` for Zipformer phonetic drift (`কুইস`/`কুইচ`/`কুইছ` -> `কুইজ`, `বেটেল`/`ব্যাটল` -> `ব্যাটেল`, `রোবটিক` -> `রোবটিক্স`, `জকস`/`চোকস` -> `জোকস`) + expanded quiz triggers (`খেলি চলো`, `চলো খেলে`).
+  2. Added conversational continuation handler in `brain.py` so short natural replies (`"ওকে"`, `"আচ্ছা"`, `"ঠিক আছে"`, `"হ্যাঁ"`, `"হুম"`, `"চলো"`, `"বলো"`) seamlessly continue the topic or share a fresh fun fact/joke instead of hitting fallback.
+  3. Fixed `"তুমি কীভাবে কাজ করো"` routing in `knowledge.yaml` (`identity_hardware` instead of `identity_offline`).
+  4. Reduced `audio.post_playback_mute_ms` (`450 -> 250`) and `music.fade_ms` (`300 -> 150`) in `config.yaml` to halve the dead gap before listening.
+- Added `test_real_asr_phonetic_and_ok_continuation` regression test (54/54 tests passing) and restarted `piku.service`.

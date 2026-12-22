@@ -147,3 +147,22 @@ class TestMultiTurnDialogueAndChatFirst(unittest.TestCase):
         self.assertEqual(res["chat_turns"], 1)
         self.assertIn("kb_tech_robot", spoken)
         self.assertTrue(any(c.startswith("chat_greet") for c in spoken))
+
+
+    def test_real_asr_phonetic_and_ok_continuation(self):
+        from brain import DialogueState, MituBrain
+        b = MituBrain()
+        st = DialogueState()
+
+        # Real Zipformer transcriptions from live session:
+        self.assertEqual(b.answer("চলো কুইস খেলে", state=st).mode_action, "quiz")
+        self.assertEqual(b.answer("তুমি একটা কুইচ খেলার কথা বলছিল এটা খেলি চলো", state=st).mode_action, "quiz")
+
+        # "তুমি কিভাবে কাজ করো" should explain how Mitu works (identity_hardware), not offline privacy
+        r_hw = b.answer("তুমি কিভাবে কাজ করো", state=st)
+        self.assertEqual(r_hw.entry_id, "identity_hardware")
+
+        # Conversational "ওকে" should smoothly continue instead of hitting fallback!
+        r_ok = b.answer("ওকে", state=st)
+        self.assertEqual(r_ok.kind, "kb")
+        self.assertTrue(r_ok.is_followup)

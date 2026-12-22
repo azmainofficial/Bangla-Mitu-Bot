@@ -253,3 +253,7 @@ Filesystem      Size  Used Avail Use% Mounted on
   - `fx_trophy.png` (3D metallic golden champion trophy with purple gem)
 - Integrated quantized-cache real-time sprite compositing into `face.py` (with live blinking eyelids, gaze parallax, eyebrows, blush, and orbiting 3D sparkles) and `quiz_screen.py` (3D mini eyes, 3D trophy & sparkles on score/leaderboard screens).
 - Verified sustained > 30 FPS on real `/dev/fb0` and **58/58** tests passing.
+
+## 2026-12-22 — Restore Clean 2D Purple Cartoon Eyes (Remove Eyebrows & 3D Eyeball Sprites)
+- Reverted `face.py` to clean, crisp 2D flat purple cartoon eyes (`(148, 62, 232)` with smooth blinks, `^ ^` smiles, soft pink blush, live waveform & Bangla subtitle pill) with **no eyebrows** and no 3D eyeball sprites per owner feedback.
+- Verified UI/logo tests passing and restarted `piku.service`.

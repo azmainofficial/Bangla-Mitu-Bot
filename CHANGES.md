@@ -257,3 +257,7 @@ Filesystem      Size  Used Avail Use% Mounted on
 ## 2026-12-22 — Restore Clean 2D Purple Cartoon Eyes (Remove Eyebrows & 3D Eyeball Sprites)
 - Reverted `face.py` to clean, crisp 2D flat purple cartoon eyes (`(148, 62, 232)` with smooth blinks, `^ ^` smiles, soft pink blush, live waveform & Bangla subtitle pill) with **no eyebrows** and no 3D eyeball sprites per owner feedback.
 - Verified UI/logo tests passing and restarted `piku.service`.
+
+### 2026-12-22 — Smooth 2D Talking Mouth Animation & 6 Nano Banana Quiz Reveal Images
+- Replaced jittery raw-loudness eye squishing/flickering eyelid in face.py speaking state with calm breathing eye sway, natural periodic blinks, and a smooth 2D animated talking mouth.
+- Upgraded 6 quiz reveal illustrations in assets/images/ (tiger.png, doel.png, ilish.png, mango.png, forest.png, beach.png) to 300x200 Nano Banana 3D artwork.

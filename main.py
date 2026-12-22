@@ -957,18 +957,7 @@ class MituRuntime:
         self._completed_rounds = 0
         self._last_transcript = ""
         self._paused = False
-        self.minigames = MituMiniGames(
-            play_clip=self._play_clip,
-            play_number_clips=self._play_number_clips,
-            play_sfx=self._play_sfx,
-            set_eye=self._set_eye,
-            set_subtitle=self._set_subtitle,
-            listen=self._listen,
-            show_quiz=self._show_quiz,
-            show_score=self._show_score,
-            sleep_fn=time.sleep,
-        )
-        self.controller.minigames = self.minigames
+
         self._promo_enabled = bool(self.cfg.get("booth", {}).get("promo_enabled", False))
         self._promo_interval_sec = float(self.cfg.get("booth", {}).get("promo_interval_sec", 600.0))
         self._force_promo = False
@@ -1013,6 +1002,18 @@ class MituRuntime:
             storage=self.storage,
             set_battle_scores_fn=self._set_battle_scores,
         )
+        self.minigames = MituMiniGames(
+            play_clip=self._play_clip,
+            play_number_clips=self._play_number_clips,
+            play_sfx=self._play_sfx,
+            set_eye=self.face.set_state,
+            set_subtitle=self.face.set_subtitle,
+            listen=self._listen,
+            show_quiz=self._set_quiz_view,
+            show_score=self._set_score_view,
+            sleep_fn=time.sleep,
+        )
+        self.controller.minigames = self.minigames
 
         dash_cfg = self.cfg.get("dashboard", {})
         self.dashboard: Optional[StaffDashboardServer] = None
@@ -1441,7 +1442,7 @@ class MituRuntime:
                     waved = (now >= cooldown_until) and self.vision.consume_wave()
                     if waved:
                         log.info("Wave-to-Wake triggered -> excited wave greeting!")
-                        self._set_eye("excited")
+                        self.face.set_state("excited")
                         self._play_clip("mg_wave_greet")
                     elif now < cooldown_until or self.vision.near_duration() < near_hold:
                         time.sleep(0.1)

@@ -28,6 +28,7 @@ from brain import DialogueState, MituBrain
 from dashboard import StaffDashboardServer
 from boot_screen import load_logo, render_status
 from face import EYE_THEMES, EyeFace, VALID_STATES
+from minigames import MituMiniGames
 from fb import Framebuffer
 from intents import match_answer, match_yes_no
 from keypad import StaffKeypad
@@ -626,6 +627,12 @@ class MituController:
                         act = self._try_chat_reply(text, summary, allow_fallback=True)
                         if act == "battle":
                             return self.run_battle_round()
+                        if act == "math" and getattr(self, "minigames", None) is not None:
+                            return self.minigames.run_rapid_math()
+                        if act == "riddle" and getattr(self, "minigames", None) is not None:
+                            return self.minigames.run_riddle_battle()
+                        if act == "story" and getattr(self, "minigames", None) is not None:
+                            return self.minigames.run_story_mode()
                         if act == "yes":
                             return self._run_quiz_from_chat(summary)
                         if act == "no":
@@ -823,8 +830,8 @@ class MituController:
         )
         summary.setdefault("chat_turns", 0)
         if reply.kind == "skill_mode":
-            if reply.mode_action == "battle":
-                return "battle"
+            if reply.mode_action in ("battle", "math", "riddle", "story"):
+                return reply.mode_action
             if reply.mode_action == "quiz":
                 return "yes"
             if reply.mode_action == "bye":
@@ -950,6 +957,21 @@ class MituRuntime:
         self._completed_rounds = 0
         self._last_transcript = ""
         self._paused = False
+        self.minigames = MituMiniGames(
+            play_clip=self._play_clip,
+            play_number_clips=self._play_number_clips,
+            play_sfx=self._play_sfx,
+            set_eye=self._set_eye,
+            set_subtitle=self._set_subtitle,
+            listen=self._listen,
+            show_quiz=self._show_quiz,
+            show_score=self._show_score,
+            sleep_fn=time.sleep,
+        )
+        self.controller.minigames = self.minigames
+        self._promo_enabled = bool(self.cfg.get("booth", {}).get("promo_enabled", False))
+        self._promo_interval_sec = float(self.cfg.get("booth", {}).get("promo_interval_sec", 600.0))
+        self._force_promo = False
         self._force_attract = False
         self._attract_count = 0
         self._battle_scores: Optional[Tuple[int, int, int]] = None
@@ -1150,6 +1172,11 @@ class MituRuntime:
             },
             "pending_questions": [q for _, q in self.storage.get_pending_unknowns(limit=12)],
             "recent_logs": self._log_ring.snapshot() if hasattr(self, "_log_ring") else [],
+            "booth": {
+                "promo_enabled": bool(getattr(self, "_promo_enabled", False)),
+                "promo_interval_sec": int(getattr(self, "_promo_interval_sec", 600)),
+                "wave_enabled": bool(getattr(self.vision, "wave_enabled", True)),
+            },
         }
 
     def _dashboard_control(self, action: str) -> Dict[str, Any]:
@@ -1204,6 +1231,31 @@ class MituRuntime:
             self.cfg.setdefault("display", {})["theme"] = key
             (ROOT / "config.yaml").write_text(yaml.safe_dump(self.cfg, allow_unicode=True, sort_keys=False), encoding="utf-8")
             return {"ok": True, "message": f"Eye theme: {key}", "theme": key}
+        if action == "start_math":
+            self._paused = False
+            self.keypad.push("math", None)
+            return {"ok": True, "message": "Starting Rapid Math Challenge"}
+        if action == "start_riddle":
+            self._paused = False
+            self.keypad.push("riddle", None)
+            return {"ok": True, "message": "Starting Riddle Battle"}
+        if action == "start_story":
+            self._paused = False
+            self.keypad.push("story", None)
+            return {"ok": True, "message": "Starting Interactive Story Mode"}
+        if action == "promo_now":
+            self._force_promo = True
+            return {"ok": True, "message": "Booth Promo queued"}
+        if action == "toggle_promo":
+            self._promo_enabled = not self._promo_enabled
+            self.cfg.setdefault("booth", {})["promo_enabled"] = self._promo_enabled
+            (ROOT / "config.yaml").write_text(yaml.safe_dump(self.cfg, allow_unicode=True, sort_keys=False), encoding="utf-8")
+            return {"ok": True, "message": "Booth Promo ON" if self._promo_enabled else "Booth Promo OFF"}
+        if action == "toggle_wave":
+            self.vision.wave_enabled = not self.vision.wave_enabled
+            self.cfg.setdefault("vision", {})["wave_to_wake"] = self.vision.wave_enabled
+            (ROOT / "config.yaml").write_text(yaml.safe_dump(self.cfg, allow_unicode=True, sort_keys=False), encoding="utf-8")
+            return {"ok": True, "message": "Wave-to-Wake ON" if self.vision.wave_enabled else "Wave-to-Wake OFF"}
         if action.startswith("expr:"):
             st = action.split(":", 1)[1].strip()
             if st in VALID_STATES:
@@ -1310,6 +1362,7 @@ class MituRuntime:
         cooldown_until = 0.0
         last_health = 0.0
         next_attract = time.monotonic() + self.controller.next_attract_delay()
+        next_promo = time.monotonic() + self._promo_interval_sec
         results: List[Dict[str, Any]] = []
 
         # Give the camera a moment to open before the first health check
@@ -1348,11 +1401,21 @@ class MituRuntime:
                 force_battle = kp is not None and kp[0] == "battle"
                 force_solo = kp is not None and kp[0] == "solo"
                 force_chat = kp is not None and kp[0] == "chat"
-                force_start = force_battle or force_solo or force_chat or (kp is not None and kp[0] in ("yes", "answer"))
+                force_math = kp is not None and kp[0] == "math"
+                force_riddle = kp is not None and kp[0] == "riddle"
+                force_story = kp is not None and kp[0] == "story"
+                force_start = force_battle or force_solo or force_chat or force_math or force_riddle or force_story or (kp is not None and kp[0] in ("yes", "answer"))
                 if self._paused and not force_start:
                     time.sleep(0.15)
                     continue
                 if not force_start:
+                    if self._force_promo or (self._promo_enabled and now >= next_promo and not self.vision.has_face_recently(max_age=2.0)):
+                        self._force_promo = False
+                        log.info("Playing Creative Juniors Booth Promo broadcast...")
+                        self.minigames.play_promo()
+                        next_promo = time.monotonic() + self._promo_interval_sec
+                        next_attract = time.monotonic() + self.controller.next_attract_delay()
+                        continue
                     if self._force_attract or (now >= next_attract and not self.vision.has_face_recently(max_age=2.0)):
                         self._force_attract = False
                         self._attract_count += 1
@@ -1375,7 +1438,12 @@ class MituRuntime:
                         log.info("Attract finished -> back to idle")
                         next_attract = time.monotonic() + self.controller.next_attract_delay()
                         continue
-                    if now < cooldown_until or self.vision.near_duration() < near_hold:
+                    waved = (now >= cooldown_until) and self.vision.consume_wave()
+                    if waved:
+                        log.info("Wave-to-Wake triggered -> excited wave greeting!")
+                        self._set_eye("excited")
+                        self._play_clip("mg_wave_greet")
+                    elif now < cooldown_until or self.vision.near_duration() < near_hold:
                         time.sleep(0.1)
                         continue
 
@@ -1383,7 +1451,13 @@ class MituRuntime:
                 mode_lbl = "2P BATTLE" if force_battle else ("CHAT-FIRST" if use_chat else "SOLO QUIZ")
                 log.info("Starting %s round %d...", mode_lbl, len(results) + 1)
                 self.keypad.clear()
-                if force_battle:
+                if force_math:
+                    res = self.minigames.run_rapid_math()
+                elif force_riddle:
+                    res = self.minigames.run_riddle_battle()
+                elif force_story:
+                    res = self.minigames.run_story_mode()
+                elif force_battle:
                     res = self.controller.run_battle_round()
                 elif use_chat:
                     res = self.controller.run_chat_first_round()

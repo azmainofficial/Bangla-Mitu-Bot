@@ -59,6 +59,12 @@ class VisionTracker:
         self._last_face_ts = 0.0
         self._near_since: Optional[float] = None
         self._gaze: Tuple[float, float] = (0.0, 0.0)
+        # Wave-to-Wake lightweight motion burst state (never stores frames)
+        self._prev_tiny = None
+        self._wave_streak = 0
+        self._wave_ts = 0.0
+        self._wave_cooldown_until = 0.0
+        self.wave_enabled = bool(vcfg.get("wave_to_wake", True))
 
     def start(self) -> None:
         if self._thread is not None:
@@ -133,6 +139,8 @@ class VisionTracker:
             if frame.shape[1] != self.width or frame.shape[0] != self.height:
                 frame = cv2.resize(frame, (self.width, self.height))
             _, faces = self.detector.detect(frame)
+            if self.wave_enabled:
+                self._update_wave(frame, t0)
             del frame  # never stored
             self._update_faces(faces, t0)
 
@@ -176,3 +184,37 @@ class VisionTracker:
     def get_gaze(self) -> Tuple[float, float]:
         with self._lock:
             return self._gaze
+
+    def _update_wave(self, frame, now: float) -> None:
+        """Detect a hand wave motion burst (2+ consecutive active frames at 5 fps)."""
+        try:
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            tiny = cv2.resize(gray, (80, 60), interpolation=cv2.INTER_AREA)
+            tiny = cv2.GaussianBlur(tiny, (5, 5), 0)
+        except Exception:
+            return
+        if self._prev_tiny is None:
+            self._prev_tiny = tiny
+            return
+        diff = cv2.absdiff(tiny, self._prev_tiny)
+        self._prev_tiny = tiny
+        changed = float((diff > 28).sum()) / float(diff.size)
+        if 0.06 <= changed <= 0.48:
+            self._wave_streak += 1
+            if self._wave_streak >= 2 and now >= self._wave_cooldown_until:
+                with self._lock:
+                    self._wave_ts = now
+                self._wave_cooldown_until = now + 6.0
+                self._wave_streak = 0
+                log.info("Wave-to-Wake detected (motion=%.1f%%)", changed * 100.0)
+        else:
+            self._wave_streak = 0
+
+    def consume_wave(self, max_age_sec: float = 1.8) -> bool:
+        """Return True once if a hand wave was recently detected."""
+        now = time.monotonic()
+        with self._lock:
+            if self._wave_ts > 0.0 and (now - self._wave_ts) <= max_age_sec:
+                self._wave_ts = 0.0
+                return True
+            return False

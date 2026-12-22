@@ -54,6 +54,15 @@ _QUIZ_TRIGGERS = (
     "খেলি চলো", "খেলে চলো", "চলো খেলি", "চলো খেলে", "এটা খেলি",
     "প্রশ্ন করো", "কুইজ", "quiz",
 )
+_MATH_GAME_TRIGGERS = (
+    "দ্রুত অঙ্ক", "ম্যাথ চ্যালেঞ্জ", "ম্যাথ গেম", "অঙ্ক খেল", "অঙ্কের খেলা", "গণিত খেল", "math game",
+)
+_RIDDLE_GAME_TRIGGERS = (
+    "ধাঁধা চ্যালেঞ্জ", "ধাঁধা খেল", "ধাঁধার খেলা", "ধাঁধা ব্যাটেল", "riddle",
+)
+_STORY_GAME_TRIGGERS = (
+    "গল্প শোনো", "গল্প বলো", "গল্প শুনি", "মজার গল্প", "অ্যাডভেঞ্চার গল্প", "story",
+)
 _BATTLE_TRIGGERS = (
     "দুজন খেল", "দুইজন খেল", "টু প্লেয়ার", "ব্যাটেল", "প্রতিযোগিতা",
     "বন্ধুর সাথে খেল", "দুজনে খেল", "2 player", "battle",
@@ -114,6 +123,10 @@ def to_bn_digits(n: int) -> str:
     return str(n).translate(_TO_BN_DIGITS)
 
 
+def extract_bangla_number(text: str) -> Optional[int]:
+    return _extract_number(text)
+
+
 def _extract_number(chunk: str) -> Optional[int]:
     c = _norm(chunk).translate(_BN_DIGITS)
     m = re.search(r"\b(\d{1,4})\b", c)
@@ -169,7 +182,20 @@ def check_skills(transcript: str, now: Optional[datetime.datetime] = None) -> Op
     if not t:
         return None
 
-    # 1. Mode switches (battle before quiz since battle phrases may include "খেল")
+    # 1. Mode switches (mini-games & battle before generic quiz)
+    for trig in _MATH_GAME_TRIGGERS:
+        if trig in t:
+            return SkillResult(kind="mode_math", text="দারুণ! চলো দ্রুত অঙ্ক চ্যালেঞ্জ খেলি!")
+
+    for trig in _RIDDLE_GAME_TRIGGERS:
+        if trig in t:
+            return SkillResult(kind="mode_riddle", text="দারুণ! চলো বাংলা ধাঁধা চ্যালেঞ্জ খেলি!")
+
+    for trig in _STORY_GAME_TRIGGERS:
+        if trig in t:
+            return SkillResult(kind="mode_story", text="চলুন একটা মজার অ্যাডভেঞ্চার গল্প শুনি!")
+
+    # Battle before quiz since battle phrases may include "খেল"
     for trig in _BATTLE_TRIGGERS:
         if trig in t:
             return SkillResult(kind="mode_battle", text="দারুণ! চলো দুজনে মিলে ব্যাটেল কুইজ খেলি!")

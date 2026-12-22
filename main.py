@@ -25,6 +25,7 @@ import yaml
 
 from audio import AudioEngine
 from brain import MituBrain
+from dashboard import StaffDashboardServer
 from boot_screen import load_logo, render_status
 from face import EyeFace
 from fb import Framebuffer
@@ -607,6 +608,11 @@ class MituRuntime:
         self._boot_monotonic = t_boot
         self._main_heartbeat = time.monotonic()
         self._rounds_done = 0
+        self._completed_rounds = 0
+        self._last_transcript = ""
+        self._paused = False
+        self._force_attract = False
+        self._leaderboard_today: List[Tuple[str, int]] = []
         log.info("Models loaded in %.1fs (parallel boot)", time.monotonic() - t_boot)
 
         self._ui_lock = threading.Lock()
@@ -636,6 +642,18 @@ class MituRuntime:
             play_number_clips_fn=self._play_number_clips,
             set_subtitle_fn=self.face.set_subtitle,
         )
+
+        dash_cfg = self.cfg.get("dashboard", {})
+        self.dashboard: Optional[StaffDashboardServer] = None
+        if bool(dash_cfg.get("enabled", True)):
+            self.dashboard = StaffDashboardServer(
+                get_status_fn=self._dashboard_status,
+                on_control_fn=self._dashboard_control,
+                on_tuning_fn=self._dashboard_tuning,
+                kb_path=ROOT / "knowledge.yaml",
+                host=str(dash_cfg.get("host", "0.0.0.0")),
+                port=int(dash_cfg.get("port", 8080)),
+            )
 
     # ---------- status / error screens ----------
     def _status_img(self, title: str, sub: str, color=(0, 150, 200)):
@@ -720,18 +738,104 @@ class MituRuntime:
             self._listen_t0 = time.monotonic()
             self._listen_timeout = float(timeout_sec)
         try:
-            return self.audio.listen_utterance(
+            res = self.audio.listen_utterance(
                 timeout_sec=timeout_sec,
                 face_visible_fn=lambda: self.vision.has_face_recently(max_age=2.0),
                 keypad=self.keypad,
                 on_partial=lambda txt: self.face.set_subtitle(f"শুনলাম: {txt}", ttl=3.0),
                 on_mic_level=self.face.set_loudness,
             )
+            if res[0] == "voice" and res[1]:
+                self._last_transcript = res[1]
+            return res
         finally:
             with self._ui_lock:
                 self._listen_t0 = None
             self.face.set_loudness(0.0)
             self._touch_heartbeat()
+
+    # ---------- offline staff dashboard callbacks ----------
+    def _dashboard_status(self) -> Dict[str, Any]:
+        temp_c, rss_mb = read_health_metrics()
+        return {
+            "state": self.controller.state,
+            "paused": self._paused,
+            "music_enabled": bool(self.audio.music_runtime_enabled),
+            "last_transcript": self._last_transcript,
+            "hardware": {
+                "camera_ok": bool(self.vision.camera_ok),
+                "mic_ok": bool(self.audio._in_stream is not None and self.audio._in_stream.active),
+                "speaker_ok": bool(self.audio.output_ok()),
+            },
+            "health": {
+                "cpu_temp_c": temp_c,
+                "rss_mb": rss_mb,
+                "uptime_sec": round(time.monotonic() - self._boot_monotonic, 1),
+                "rounds_done": self._rounds_done,
+            },
+            "tuning": {
+                "voice_gain": round(float(self.audio.voice_gain), 2),
+                "music_volume": round(float(self.audio.music_volume), 2),
+                "padding_left": int(self.fb.padding_left),
+                "silence_timeout_sec": round(float(self.controller.silence_sec), 1),
+            },
+            "stats": {
+                "visitors_today": self._rounds_done,
+                "completed_today": self._completed_rounds,
+                "leaderboard": list(self._leaderboard_today),
+            },
+        }
+
+    def _dashboard_control(self, action: str) -> Dict[str, Any]:
+        if action == "start_solo":
+            self._paused = False
+            self.keypad.push("yes", None)
+            return {"ok": True, "message": "Starting Solo Quiz"}
+        if action == "start_battle":
+            self._paused = False
+            self.keypad.push("yes", None)
+            return {"ok": True, "message": "Starting Quiz / Battle"}
+        if action == "attract":
+            self._force_attract = True
+            return {"ok": True, "message": "Attract queued"}
+        if action in ("answer_1", "answer_2", "answer_3"):
+            idx = int(action[-1]) - 1
+            self.keypad.push("answer", idx)
+            return {"ok": True, "message": f"Option {idx + 1} sent"}
+        if action in ("yes", "no", "reset"):
+            self.keypad.push(action, None)
+            return {"ok": True, "message": f"Action '{action}' sent"}
+        if action == "toggle_pause":
+            self._paused = not self._paused
+            return {"ok": True, "message": "Paused" if self._paused else "Resumed"}
+        if action == "toggle_music":
+            self.audio.music_runtime_enabled = not self.audio.music_runtime_enabled
+            return {"ok": True, "message": "Music ON" if self.audio.music_runtime_enabled else "Music OFF"}
+        if action == "reset_leaderboard":
+            self._leaderboard_today.clear()
+            return {"ok": True, "message": "Today's leaderboard cleared"}
+        return {"ok": False, "error": f"Unknown action: {action}"}
+
+    def _dashboard_tuning(self, body: Dict[str, Any]) -> Dict[str, Any]:
+        if "voice_gain" in body:
+            vg = max(0.60, min(1.45, float(body["voice_gain"])))
+            self.audio.voice_gain = vg
+            self.cfg.setdefault("audio", {})["voice_gain"] = round(vg, 2)
+        if "music_volume" in body:
+            mv = max(0.0, min(0.35, float(body["music_volume"])))
+            self.audio.music_volume = mv
+            self.cfg.setdefault("music", {})["volume"] = round(mv, 2)
+        if "padding_left" in body:
+            pl = max(0, min(36, int(body["padding_left"])))
+            self.fb.padding_left = pl
+            self.fb._prev = None
+            self.cfg.setdefault("display", {})["padding_left"] = pl
+        if "silence_timeout_sec" in body:
+            to = max(5.0, min(15.0, float(body["silence_timeout_sec"])))
+            self.controller.silence_sec = to
+            self.cfg.setdefault("conversation", {})["silence_timeout_sec"] = round(to, 1)
+        (ROOT / "config.yaml").write_text(yaml.safe_dump(self.cfg, allow_unicode=True, sort_keys=False), encoding="utf-8")
+        return {"ok": True, "tuning": self._dashboard_status()["tuning"]}
 
     # ---------- loops ----------
     def _render_loop(self) -> None:
@@ -792,6 +896,8 @@ class MituRuntime:
     def run_forever(self, max_rounds: Optional[int] = None) -> List[Dict[str, Any]]:
         self.keypad.start()
         self.vision.start()
+        if self.dashboard is not None:
+            self.dashboard.start()
         ui_thread = threading.Thread(target=self._render_loop, name="MituUI", daemon=True)
         ui_thread.start()
         sd_notify("READY=1")
@@ -837,8 +943,12 @@ class MituRuntime:
                 now = time.monotonic()
                 kp = self.keypad.poll()
                 force_start = kp is not None and kp[0] in ("yes", "answer")
+                if self._paused and not force_start:
+                    time.sleep(0.15)
+                    continue
                 if not force_start:
-                    if now >= next_attract and not self.vision.has_face_recently(max_age=2.0):
+                    if self._force_attract or (now >= next_attract and not self.vision.has_face_recently(max_age=2.0)):
+                        self._force_attract = False
                         log.info("IDLE attract line -> lively eyes, mic muted during playback")
                         self.controller.idle_attract()
                         log.info("Attract finished -> back to idle")
@@ -853,6 +963,8 @@ class MituRuntime:
                 res = self.controller.run_single_round()
                 results.append(res)
                 self._rounds_done += 1
+                if res.get('completed'):
+                    self._completed_rounds += 1
                 log.info("Round %d finished: %s", len(results), res)
                 self.vision.reset_near()
                 cooldown_until = time.monotonic() + (2.0 if max_rounds is not None else cooldown_sec)
@@ -861,6 +973,8 @@ class MituRuntime:
             sd_notify("STOPPING=1")
             self._stop.set()
             ui_thread.join(timeout=1.5)
+            if self.dashboard is not None:
+                self.dashboard.stop()
             self.audio.close()
             self.vision.stop()
             self.keypad.close()

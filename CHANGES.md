@@ -189,3 +189,10 @@ Filesystem      Size  Used Avail Use% Mounted on
 - Ran live 3-sample A/B test on the Pi speaker; owner selected Sample 3 (`bn-IN-TanishaaNeural`, `RATE="+0%"`).
 - Updated `generate_voice.py` to `VOICE="bn-IN-TanishaaNeural"`, `RATE="+0%"`, and expanded `TTS_PHONETIC` for clean pronunciation of Creative Juniors, Robotics, IoT, AI, 3D, IR, and LED without altering displayed text.
 - Regenerated all 210 voice WAVs and 121 offline skill stitch WAVs cleanly (`ALL_210_VOICE_121_NUMBERS_AND_4_SFX_DONE`) and restarted `piku.service`.
+
+## 2026-12-22 — Phase V2-5: Offline Staff Web Dashboard (:8080)
+- Added `keypad.py` `push()` for virtual staff control events (< 10ms injection).
+- Added `dashboard.py` (`StaffDashboardServer` using `aiohttp`, 100% offline single-file mobile-first HTML/JS UI on port `8080`).
+- Features: Live status & hardware/thermal/RSS panel, Remote Staff Control Pad (`Start Quiz`, `2P Battle`, `Attract`, `1/2/3`, `Yes/No`, `Reset`, `Pause`, `Music`, `Clear Top5`), live USB-safe tuning sliders persisted to `config.yaml`, and Quick FAQ viewer/editor for `knowledge.yaml`.
+- Stored staff PIN outside git in `/etc/mitu-dashboard.env` (`chmod 640`, `root:azmain`).
+- Wired into `main.py` and `config.yaml`; added `tests/test_dashboard.py` (43/43 unit tests passing); verified live HTTP load & control latency (< 20ms).

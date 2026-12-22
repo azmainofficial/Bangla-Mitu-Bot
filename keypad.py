@@ -81,6 +81,10 @@ class StaffKeypad:
         except Exception as e:
             log.debug("Keypad %s closed: %s", dev.path, e)
 
+    def push(self, action: str, value: Optional[int] = None) -> None:
+        """Inject a virtual staff event (e.g. from the offline web dashboard)."""
+        self._q.put((action, value))
+
     def poll(self) -> Optional[Tuple[str, Optional[int]]]:
         try:
             return self._q.get_nowait()

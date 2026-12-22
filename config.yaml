@@ -39,3 +39,7 @@ conversation:
   attract_max_sec: 60
 keypad:
   enabled: true
+dashboard:
+  enabled: true
+  host: 0.0.0.0
+  port: 8080

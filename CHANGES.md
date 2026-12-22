@@ -162,3 +162,9 @@ Filesystem      Size  Used Avail Use% Mounted on
 
 - Added 2nd-order 150 Hz high-pass filter on speaker output in `audio.py` to cut sub-bass USB current spikes and tuned `audio.voice_gain: 1.35`, `post_playback_mute_ms: 450`, and ALSA `Headphones` `PCM` to `94%` (`-2.38 dB`, persisted via `alsactl store`).
 - Verified 27/27 tests pass and zero USB disconnects across live multi-clip quiz rounds.
+
+## 2026-12-22 — Phase V2-1: Real-Time Streaming ASR, Parallel Boot & Watchdog Core
+- Upgraded `audio.py` `_listen_utterance_body` to true real-time streaming Zipformer decode (`_start_asr_stream`, `_feed_asr_frame`, `_finish_asr_stream`, optional `on_partial` callback, `is_endpoint` early finalization, and `last_decode_sec` telemetry).
+- Benchmarked against 20 multi-speaker crowd-noise clips (`~/piku_bench_wavs_v2/`): maintained 16/20 accuracy (0 regressions) while cutting post-speech decode latency from 0.994s avg (1.063s max) down to 0.004s avg (0.005s max).
+- Upgraded `main.py` with parallel `AudioEngine` + `VisionTracker` model loading (`Models loaded in 6.7s`, full service start to IDLE in ~12.4s), stdlib `sd_notify` (`READY=1`, 10s `WATCHDOG=1` with main-thread heartbeat check, `STOPPING=1`), and 5-minute CPU temp/RSS health logging.
+- Added `tests/test_streaming_and_health.py` (32/32 unit tests passing).

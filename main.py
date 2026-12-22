@@ -8,9 +8,12 @@ IDLE -> face near 1s -> GREET -> INTRO -> ASK_QUIZ
   -> no or silence -> BYE -> IDLE
 """
 
+import concurrent.futures
 import logging
+import os
 import random
 import signal
+import socket
 import sys
 import threading
 import time
@@ -39,6 +42,42 @@ log = logging.getLogger("mitu.main")
 ROOT = Path(__file__).resolve().parent
 AUDIO_DIR = ROOT / "assets" / "audio"
 SFX_DIR = ROOT / "assets" / "sfx"
+
+
+def sd_notify(state: str) -> bool:
+    """Send a systemd sd_notify datagram using stdlib only. No-op outside systemd."""
+    addr = os.environ.get("NOTIFY_SOCKET")
+    if not addr:
+        return False
+    if addr.startswith("@"):
+        addr = chr(0) + addr[1:]
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as sock:
+            sock.sendto(state.encode("utf-8"), addr)
+        return True
+    except OSError:
+        return False
+
+
+def read_health_metrics() -> Tuple[Optional[float], Optional[float]]:
+    """Return (cpu_temp_c, rss_mb) from Linux sysfs/procfs, or (None, None) if unavailable."""
+    temp_c: Optional[float] = None
+    rss_mb: Optional[float] = None
+    try:
+        raw = Path("/sys/class/thermal/thermal_zone0/temp").read_text(encoding="utf-8").strip()
+        temp_c = int(raw) / 1000.0
+    except Exception:
+        pass
+    try:
+        for line in Path("/proc/self/status").read_text(encoding="utf-8").splitlines():
+            if line.startswith("VmRSS:"):
+                parts = line.split()
+                if len(parts) >= 2:
+                    rss_mb = int(parts[1]) / 1024.0
+                break
+    except Exception:
+        pass
+    return temp_c, rss_mb
 
 
 def _question_kind(q: Dict[str, Any]) -> str:
@@ -465,10 +504,16 @@ class MituRuntime:
         )
         self.fps_target = float(dcfg.get("fps_target", 24))
 
-        self.audio = AudioEngine(self.cfg)
-        self.vision = VisionTracker(self.cfg)
-        self.keypad = StaffKeypad(enabled=bool(self.cfg.get("keypad", {}).get("enabled", True)))
-        log.info("Models loaded in %.1fs", time.monotonic() - t_boot)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2, thread_name_prefix="MituBoot") as pool:
+            fut_audio = pool.submit(AudioEngine, self.cfg)
+            fut_vision = pool.submit(VisionTracker, self.cfg)
+            self.keypad = StaffKeypad(enabled=bool(self.cfg.get("keypad", {}).get("enabled", True)))
+            self.audio = fut_audio.result()
+            self.vision = fut_vision.result()
+        self._boot_monotonic = t_boot
+        self._main_heartbeat = time.monotonic()
+        self._rounds_done = 0
+        log.info("Models loaded in %.1fs (parallel boot)", time.monotonic() - t_boot)
 
         self._ui_lock = threading.Lock()
         self._active_q: Optional[Dict[str, Any]] = None
@@ -540,31 +585,59 @@ class MituRuntime:
         with self._ui_lock:
             self._score_view = score
 
+    def _touch_heartbeat(self) -> None:
+        self._main_heartbeat = time.monotonic()
+
     def _play_clip(self, clip_id: str) -> None:
+        self._touch_heartbeat()
         p = AUDIO_DIR / f"{clip_id}.wav"
         if not p.exists():
             log.error("Missing audio clip: %s", p)
             return
         log.info("Speaking clip: %s", clip_id)
         self.audio.play_wav(p, on_amplitude=self.face.set_loudness)
+        self._touch_heartbeat()
 
     def _play_sfx(self, sfx_id: str) -> None:
+        self._touch_heartbeat()
         p = SFX_DIR / f"{sfx_id}.wav"
         if p.exists():
             self.audio.play_wav(p)
+        self._touch_heartbeat()
 
     def _listen(self, timeout_sec: float):
-        return self.audio.listen_utterance(
-            timeout_sec=timeout_sec,
-            face_visible_fn=lambda: self.vision.has_face_recently(max_age=2.0),
-            keypad=self.keypad,
-        )
+        self._touch_heartbeat()
+        try:
+            return self.audio.listen_utterance(
+                timeout_sec=timeout_sec,
+                face_visible_fn=lambda: self.vision.has_face_recently(max_age=2.0),
+                keypad=self.keypad,
+            )
+        finally:
+            self._touch_heartbeat()
 
     # ---------- loops ----------
     def _render_loop(self) -> None:
         interval = 1.0 / max(10.0, self.fps_target)
+        last_wd = 0.0
+        last_metrics = time.monotonic()
         while not self._stop.is_set():
             t0 = time.monotonic()
+            if t0 - last_wd >= 10.0:
+                if t0 - self._main_heartbeat < 25.0:
+                    sd_notify("WATCHDOG=1")
+                last_wd = t0
+            if t0 - last_metrics >= 300.0:
+                temp_c, rss_mb = read_health_metrics()
+                uptime_m = (t0 - self._boot_monotonic) / 60.0
+                log.info(
+                    "HEALTH: temp=%s rss=%s uptime=%.1fm rounds=%d",
+                    f"{temp_c:.1f}C" if temp_c is not None else "n/a",
+                    f"{rss_mb:.1f}MB" if rss_mb is not None else "n/a",
+                    uptime_m,
+                    self._rounds_done,
+                )
+                last_metrics = t0
             gx, gy = self.vision.get_gaze()
             self.face.set_gaze(gx, gy)
             with self._ui_lock:
@@ -592,6 +665,7 @@ class MituRuntime:
         self.vision.start()
         ui_thread = threading.Thread(target=self._render_loop, name="MituUI", daemon=True)
         ui_thread.start()
+        sd_notify("READY=1")
 
         near_hold = float(self.cfg.get("vision", {}).get("near_hold_sec", 1.0))
         cooldown_sec = float(self.cfg.get("conversation", {}).get("cooldown_sec", 30.0))
@@ -614,6 +688,7 @@ class MituRuntime:
                 if max_rounds is not None and len(results) >= max_rounds:
                     break
                 now = time.monotonic()
+                self._main_heartbeat = now
                 if now - last_health >= 2.0:
                     healthy = self._health_check()
                     last_health = now
@@ -648,11 +723,13 @@ class MituRuntime:
                 self.keypad.clear()
                 res = self.controller.run_single_round()
                 results.append(res)
+                self._rounds_done += 1
                 log.info("Round %d finished: %s", len(results), res)
                 self.vision.reset_near()
                 cooldown_until = time.monotonic() + (2.0 if max_rounds is not None else cooldown_sec)
                 next_attract = time.monotonic() + self.controller.next_attract_delay()
         finally:
+            sd_notify("STOPPING=1")
             self._stop.set()
             ui_thread.join(timeout=1.5)
             self.audio.close()

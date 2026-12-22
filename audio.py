@@ -124,6 +124,7 @@ class AudioEngine:
             decoding_method="greedy_search",
         )
         self._asr_stream = self.recognizer.create_stream()
+        self.last_decode_sec: float = 0.0
 
         self._mute_lock = threading.Lock()
         self._playing = False
@@ -574,17 +575,50 @@ class AudioEngine:
             self.recognizer.decode_stream(st)
         return self.recognizer.get_result(st).strip()
 
+    def _start_asr_stream(self, pre_roll: collections.deque[np.ndarray]):
+        st = self.recognizer.create_stream()
+        lead = np.zeros(int(0.25 * self.asr_sr), dtype=np.float32)
+        chunks = [lead, *pre_roll] if pre_roll else [lead]
+        st.accept_waveform(self.asr_sr, np.concatenate(chunks))
+        while self.recognizer.is_ready(st):
+            self.recognizer.decode_stream(st)
+        return st
+
+    def _feed_asr_frame(self, st, frame: np.ndarray) -> str:
+        st.accept_waveform(self.asr_sr, frame)
+        while self.recognizer.is_ready(st):
+            self.recognizer.decode_stream(st)
+        return self.recognizer.get_result(st).strip()
+
+    def _finish_asr_stream(self, st, tail_sec: float = 0.55) -> str:
+        t0 = time.monotonic()
+        if tail_sec > 0:
+            tail = np.zeros(int(tail_sec * self.asr_sr), dtype=np.float32)
+            st.accept_waveform(self.asr_sr, tail)
+        st.input_finished()
+        while self.recognizer.is_ready(st):
+            self.recognizer.decode_stream(st)
+        text = self.recognizer.get_result(st).strip()
+        self.last_decode_sec = time.monotonic() - t0
+        return text
+
     def listen_utterance(
         self,
         timeout_sec: float = 6.0,
         face_visible_fn: Optional[Callable[[], bool]] = None,
         keypad=None,
+        on_partial: Optional[Callable[[str], None]] = None,
     ) -> tuple[str, Optional[str], Optional[tuple]]:
         # The mic must never hear the background loop: fade it to true silence
         # after the echo delay, then resume once listening is over.
         self._fade_music_out()
         try:
-            return self._listen_utterance_body(timeout_sec, face_visible_fn, keypad)
+            return self._listen_utterance_body(
+                timeout_sec,
+                face_visible_fn,
+                keypad,
+                on_partial=on_partial,
+            )
         finally:
             self._resume_music_after_listen()
 
@@ -593,6 +627,7 @@ class AudioEngine:
         timeout_sec: float = 6.0,
         face_visible_fn: Optional[Callable[[], bool]] = None,
         keypad=None,
+        on_partial: Optional[Callable[[str], None]] = None,
     ) -> tuple[str, Optional[str], Optional[tuple]]:
         self.flush_and_reset()
         deadline = time.monotonic() + timeout_sec
@@ -601,7 +636,8 @@ class AudioEngine:
         missing_since: Optional[float] = None
         vad_buf = np.zeros(0, dtype=np.float32)
         pre_roll: collections.deque[np.ndarray] = collections.deque(maxlen=10)
-        captured: list[np.ndarray] = []
+        asr_stream = None
+        last_partial = ""
         win = 512
 
         while time.monotonic() < deadline:
@@ -641,27 +677,43 @@ class AudioEngine:
                 if self.vad.is_speech_detected():
                     if not speech_started:
                         speech_started = True
-                        captured = list(pre_roll)
+                        asr_stream = self._start_asr_stream(pre_roll)
+                        last_partial = ""
                         deadline = max(deadline, time.monotonic() + 3.0)
-                    captured.append(frame)
+                    partial = self._feed_asr_frame(asr_stream, frame)
+                    if on_partial is not None and partial and partial != last_partial:
+                        last_partial = partial
+                        on_partial(partial)
                 else:
                     pre_roll.append(frame)
 
                 if not self.vad.empty():
-                    seg = self.vad.front
                     self.vad.pop()
-                    samples = np.asarray(seg.samples, dtype=np.float32)
-                    if captured:
-                        samples = np.concatenate(captured)
-                    text = self.decode_samples(samples)
-                    captured = []
+                    if asr_stream is not None:
+                        text = self._finish_asr_stream(asr_stream)
+                    else:
+                        text = ""
+                    asr_stream = None
                     speech_started = False
+                    last_partial = ""
                     if len(text) >= 2:
+                        log.info("ASR streamed '%s' (post-speech %.3fs)", text, self.last_decode_sec)
                         return ("voice", text, None)
+                elif speech_started and asr_stream is not None and self.recognizer.is_endpoint(asr_stream):
+                    partial = self.recognizer.get_result(asr_stream).strip()
+                    if len(partial) >= 2:
+                        text = self._finish_asr_stream(asr_stream, tail_sec=0.25)
+                        asr_stream = None
+                        speech_started = False
+                        last_partial = ""
+                        if len(text) >= 2:
+                            log.info("ASR endpoint '%s' (post-speech %.3fs)", text, self.last_decode_sec)
+                            return ("voice", text, None)
 
-        if speech_started and captured:
-            text = self.decode_samples(np.concatenate(captured))
+        if speech_started and asr_stream is not None:
+            text = self._finish_asr_stream(asr_stream)
             if len(text) >= 2:
+                log.info("ASR timeout-flush '%s' (post-speech %.3fs)", text, self.last_decode_sec)
                 return ("voice", text, None)
 
         return ("timeout", None, None)

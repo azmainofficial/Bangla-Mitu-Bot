@@ -22,3 +22,5 @@ sounddevice==0.5.6
 tabulate==0.10.0
 typing_extensions==4.16.0
 yarl==1.25.1
+onnxruntime
+tokenizers

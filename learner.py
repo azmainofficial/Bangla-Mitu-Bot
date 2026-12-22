@@ -34,7 +34,7 @@ AUDIO_DIR = ROOT / "assets" / "audio"
 MANIFEST_PATH = AUDIO_DIR / ".manifest.json"
 DEFAULT_KB_PATH = ROOT / "knowledge.yaml"
 
-GEMINI_MODELS = ("gemini-2.5-flash", "gemini-2.0-flash")
+GEMINI_MODELS = ("gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-flash-latest")
 FORBIDDEN_BRANDS = ("gemini", "জেমিনি", "google", "গুগল", "openai", "chatgpt")
 
 SYSTEM_PROMPT = """You are generating offline knowledge entries for Mitu Bot, a friendly Bangladeshi Bangla exhibition robot built by Creative Juniors (a robotics & coding academy for kids in Bangladesh).

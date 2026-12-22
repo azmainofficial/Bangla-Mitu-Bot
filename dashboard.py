@@ -197,6 +197,15 @@ DASHBOARD_HTML = """<!doctype html>
             <button id="btn-pause" onclick="ctrl('toggle_pause')">Pause</button>
             <button id="btn-music" onclick="ctrl('toggle_music')">Music</button>
           </div>
+          <h2 style="margin-top:14px">Mini-Games &amp; Booth Features</h2>
+          <div class="btns" style="margin-bottom:10px">
+            <button class="primary" onclick="ctrl('start_math')">Rapid Math</button>
+            <button class="teal" onclick="ctrl('start_riddle')">Riddle Battle</button>
+            <button class="ok" onclick="ctrl('start_story')">Story Mode</button>
+            <button onclick="ctrl('promo_now')">Promo Now</button>
+            <button id="btn-promo" onclick="ctrl('toggle_promo')">Promo: OFF</button>
+            <button id="btn-wave" onclick="ctrl('toggle_wave')">Wave: ON</button>
+          </div>
           <h2 style="margin-top:14px">Staff Quiz Backup Keypad</h2>
           <div class="btns">
             <button onclick="ctrl('answer_1')">Option 1</button>
@@ -426,6 +435,9 @@ async function poll(){
     $('btn-m-quiz').className='sm '+(d.mode==='quiz_first'?'primary':'');
     $('btn-pause').textContent=d.paused?'Resume':'Pause';
     $('btn-music').textContent=d.music_enabled?'Music: ON':'Music: OFF';
+    const bth=d.booth||{};
+    if($('btn-promo'))$('btn-promo').textContent=bth.promo_enabled?'Promo: ON':'Promo: OFF';
+    if($('btn-wave'))$('btn-wave').textContent=bth.wave_enabled!==false?'Wave: ON':'Wave: OFF';
 
     // Leaderboard
     const lb=st.leaderboard||[];

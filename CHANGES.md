@@ -266,3 +266,8 @@ Filesystem      Size  Used Avail Use% Mounted on
 - Added 5 live-switchable 2D eye color themes (purple, cyan, pink, orange, wro) persisted in config.yaml.
 - Added 4 clean 2D expressions with zero eyebrows: love (heart eyes), cool (glossy 2D sunglasses), sleepy (floating Zzz), and confused (floating ?), plus automatic chat emotion triggers.
 - Upgraded dashboard.py (:8080) to a responsive 5-tab 100% offline Control Center (Overview & Pad, Face & Themes, AI Brain & FAQ, Tuning & Health, Live Logs).
+
+### 2026-12-22 — Mod 2: Wave-to-Wake, 3 Offline Mini-Games & Booth Promo Broadcaster
+- Added lightweight Wave-to-Wake motion burst detection in vision.py + excited wave greeting (mg_wave_greet.wav).
+- Added minigames.py & minigames.yaml with 3 offline Bangla mini-games (Rapid Math Challenge, Riddle Battle, Interactive Branching Story Mode) + Booth Promo Broadcaster (37 new bn-IN-TanishaaNeural WAVs).
+- Added voice triggers (mode_math, mode_riddle, mode_story) in skills.py and launcher/toggle controls in dashboard.py (:8080).

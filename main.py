@@ -1257,6 +1257,22 @@ class MituRuntime:
             self.cfg.setdefault("vision", {})["wave_to_wake"] = self.vision.wave_enabled
             (ROOT / "config.yaml").write_text(yaml.safe_dump(self.cfg, allow_unicode=True, sort_keys=False), encoding="utf-8")
             return {"ok": True, "message": "Wave-to-Wake ON" if self.vision.wave_enabled else "Wave-to-Wake OFF"}
+        if action == "poweroff_pi":
+            log.warning("Staff Dashboard requested safe Raspberry Pi poweroff!")
+            try:
+                self.face.set_state("bye")
+                self.face.set_subtitle("পাওয়ার অফ হচ্ছে...", ttl=10.0)
+            except Exception:
+                pass
+            def _do_poweroff():
+                time.sleep(1.5)
+                try:
+                    import subprocess
+                    subprocess.run(["sudo", "-n", "/usr/sbin/poweroff"], check=False)
+                except Exception as e:
+                    log.error("Poweroff failed: %s", e)
+            threading.Thread(target=_do_poweroff, name="MituPoweroff", daemon=True).start()
+            return {"ok": True, "message": "Powering off Raspberry Pi safely..."}
         if action.startswith("expr:"):
             st = action.split(":", 1)[1].strip()
             if st in VALID_STATES:

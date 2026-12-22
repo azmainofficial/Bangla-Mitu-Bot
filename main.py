@@ -1146,7 +1146,7 @@ class MituRuntime:
             "themes": [{"id": k, "label": v["label"], "hex": v["hex"]} for k, v in EYE_THEMES.items()],
             "brain": {
                 "entries": len(self.brain.entries) if getattr(self, "brain", None) else 0,
-                "phrasings": len(self.brain.questions) if getattr(self, "brain", None) else 0,
+                "phrasings": sum(len(e.get("questions", [])) for e in self.brain.entries) if getattr(self, "brain", None) else 0,
             },
             "pending_questions": [q for _, q in self.storage.get_pending_unknowns(limit=12)],
             "recent_logs": self._log_ring.snapshot() if hasattr(self, "_log_ring") else [],

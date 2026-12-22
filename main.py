@@ -24,6 +24,7 @@ from typing import Any, Collection, Callable, Dict, List, Optional, Sequence, Tu
 import yaml
 
 from audio import AudioEngine
+from brain import MituBrain
 from boot_screen import load_logo, render_status
 from face import EyeFace
 from fb import Framebuffer
@@ -41,6 +42,7 @@ log = logging.getLogger("mitu.main")
 
 ROOT = Path(__file__).resolve().parent
 AUDIO_DIR = ROOT / "assets" / "audio"
+NUMBERS_DIR = ROOT / "assets" / "numbers"
 SFX_DIR = ROOT / "assets" / "sfx"
 
 
@@ -171,6 +173,8 @@ class MituController:
         show_score_fn: Optional[Callable[[Optional[int]], None]] = None,
         sleep_fn: Callable[[float], None] = time.sleep,
         rng=None,
+        brain: Optional[Any] = None,
+        play_number_clips_fn: Optional[Callable[[Sequence[str]], None]] = None,
     ) -> None:
         self.script = script
         self.cfg = cfg
@@ -182,6 +186,8 @@ class MituController:
         self.show_score = show_score_fn or (lambda _score: None)
         self.sleep = sleep_fn
         self.rng = rng or random
+        self.brain = brain
+        self.play_number_clips = play_number_clips_fn
 
         ccfg = cfg.get("conversation", {})
         self.q_per_round = int(ccfg.get("questions_per_round", 3))
@@ -326,6 +332,14 @@ class MituController:
                     decision = match_yes_no(text, self.script["intents"])
                     if decision in ("yes", "no"):
                         break
+                    if self.brain is not None:
+                        chat_action = self._try_chat_reply(text, summary, allow_fallback=False)
+                        if chat_action in ("yes", "no"):
+                            decision = chat_action
+                            break
+                        if chat_action == "chatted":
+                            decision = self._run_chat_followup(summary)
+                            break
 
                 if attempt == 0:
                     log.info("ASK_QUIZ unclear/silence -> repeating ask_quiz once")
@@ -466,6 +480,71 @@ class MituController:
         self.current_question = None
         return score
 
+    def _try_chat_reply(
+        self,
+        text: str,
+        summary: Dict[str, Any],
+        allow_fallback: bool = False,
+    ) -> Optional[str]:
+        if self.brain is None:
+            return None
+        reply = self.brain.answer(text)
+        log.info(
+            "CHAT: q='%s' -> %s (%s, score=%.2f, %.1fms)",
+            text,
+            reply.kind,
+            reply.entry_id,
+            reply.score,
+            reply.latency_ms,
+        )
+        summary.setdefault("chat_turns", 0)
+        if reply.kind == "skill_mode":
+            if reply.mode_action in ("quiz", "battle"):
+                return "yes"
+            if reply.mode_action == "bye":
+                return "no"
+            return None
+        if reply.kind == "skill_speech" and reply.number_clips and self.play_number_clips is not None:
+            self.state = "CHAT"
+            self.set_eye("speaking")
+            self.play_number_clips(reply.number_clips)
+            summary["chat_turns"] += 1
+            return "chatted"
+        if reply.kind == "kb" and reply.clip_id:
+            self.state = "CHAT"
+            self.set_eye("speaking")
+            self.play_clip(reply.clip_id)
+            summary["chat_turns"] += 1
+            return "chatted"
+        if allow_fallback and reply.clip_id:
+            self.state = "CHAT"
+            self.set_eye("speaking")
+            self.play_clip(reply.clip_id)
+            summary["chat_turns"] += 1
+            return "chatted"
+        return None
+
+    def _run_chat_followup(self, summary: Dict[str, Any], max_turns: int = 4) -> Optional[str]:
+        """Allow up to max_turns free-form Bangla Q&A turns before offering quiz or saying bye."""
+        for _ in range(max_turns):
+            src, text, kp = self._listen_event("CHAT", summary)
+            if src == "keypad" and kp is not None:
+                if kp[0] in ("yes", "answer"):
+                    return "yes"
+                if kp[0] == "no":
+                    return "no"
+            elif src == "voice" and text:
+                summary["transcripts"].append(("CHAT", text))
+                yn = match_yes_no(text, self.script["intents"])
+                if yn in ("yes", "no"):
+                    return yn
+                act = self._try_chat_reply(text, summary, allow_fallback=True)
+                if act in ("yes", "no"):
+                    return act
+            else:
+                return "no"
+        return "no"
+
     def _do_bye(self) -> None:
         self.state = "BYE"
         self.show_quiz(None, None, False)
@@ -504,12 +583,21 @@ class MituRuntime:
         )
         self.fps_target = float(dcfg.get("fps_target", 24))
 
-        with concurrent.futures.ThreadPoolExecutor(max_workers=2, thread_name_prefix="MituBoot") as pool:
+        def _load_brain():
+            try:
+                return MituBrain()
+            except Exception as e:
+                log.warning("MituBrain unavailable (%s) -> running quiz-only mode", e)
+                return None
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=3, thread_name_prefix="MituBoot") as pool:
             fut_audio = pool.submit(AudioEngine, self.cfg)
             fut_vision = pool.submit(VisionTracker, self.cfg)
+            fut_brain = pool.submit(_load_brain)
             self.keypad = StaffKeypad(enabled=bool(self.cfg.get("keypad", {}).get("enabled", True)))
             self.audio = fut_audio.result()
             self.vision = fut_vision.result()
+            self.brain = fut_brain.result()
         self._boot_monotonic = t_boot
         self._main_heartbeat = time.monotonic()
         self._rounds_done = 0
@@ -535,6 +623,8 @@ class MituRuntime:
             set_eye_fn=self.face.set_state,
             show_quiz_fn=self._set_quiz_view,
             show_score_fn=self._set_score_view,
+            brain=self.brain,
+            play_number_clips_fn=self._play_number_clips,
         )
 
     # ---------- status / error screens ----------
@@ -603,6 +693,12 @@ class MituRuntime:
         p = SFX_DIR / f"{sfx_id}.wav"
         if p.exists():
             self.audio.play_wav(p)
+        self._touch_heartbeat()
+
+    def _play_number_clips(self, clip_ids: Sequence[str]) -> None:
+        self._touch_heartbeat()
+        paths = [NUMBERS_DIR / f"{cid}.wav" for cid in clip_ids]
+        self.audio.play_wav_sequence(paths, on_amplitude=self.face.set_loudness)
         self._touch_heartbeat()
 
     def _listen(self, timeout_sec: float):

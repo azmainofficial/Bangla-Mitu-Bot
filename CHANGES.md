@@ -168,3 +168,12 @@ Filesystem      Size  Used Avail Use% Mounted on
 - Benchmarked against 20 multi-speaker crowd-noise clips (`~/piku_bench_wavs_v2/`): maintained 16/20 accuracy (0 regressions) while cutting post-speech decode latency from 0.994s avg (1.063s max) down to 0.004s avg (0.005s max).
 - Upgraded `main.py` with parallel `AudioEngine` + `VisionTracker` model loading (`Models loaded in 6.7s`, full service start to IDLE in ~12.4s), stdlib `sd_notify` (`READY=1`, 10s `WATCHDOG=1` with main-thread heartbeat check, `STOPPING=1`), and 5-minute CPU temp/RSS health logging.
 - Added `tests/test_streaming_and_health.py` (32/32 unit tests passing).
+
+## 2026-12-22 — Phase V2-2: Offline Zero-LLM Instant Bangla Chat Brain
+- Installed `onnxruntime==1.32.0` and `tokenizers==1.0.0` in `~/piku/venv` and downloaded INT8 `paraphrase-multilingual-MiniLM-L12-v2` (`model_quantized.onnx` + `tokenizer.json`) into `models/embedder/`.
+- Authored `knowledge.yaml` (66 entries, 211 Bangla question paraphrases across Mitu identity, Creative Juniors, Robotics/IoT/AI/Coding, Science/Space, Bangladesh GK, and Jokes/Riddles/Stories, plus 3 warm fallbacks).
+- Added `skills.py` (< 1ms offline Bangla dynamic skills: mode switches, live clock & weekday via stitched clips, and Bangla arithmetic solver 0–100) and `audio.py` `play_wav_sequence()`.
+- Added `brain.py` (`MituBrain`: mean-centered MiniLM ONNX cosine similarity + IDF-weighted Bangla lexical grounding + cached `knowledge_index.npz`).
+- Benchmarked on 30 unseen Bangla paraphrases and 20 out-of-scope distractors: **28/30 (93.3%)** top-1 accuracy and **0/20 (0%)** false positives in **~46–54 ms** avg latency.
+- Extended `generate_voice.py` (resumable manifest) and generated all 210 voice WAVs + 121 offline number/time stitch WAVs in `assets/numbers/`.
+- Wired `MituBrain` into `main.py` (parallel 3-thread boot: `Models loaded in 7.6s`, `READY` in ~14s) and added `tests/test_brain_and_skills.py` (37/37 unit tests passing).

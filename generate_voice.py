@@ -21,7 +21,9 @@ from scipy.io import wavfile
 
 ROOT = Path(__file__).resolve().parent
 SCRIPT_PATH = ROOT / "script.yaml"
+KNOWLEDGE_PATH = ROOT / "knowledge.yaml"
 AUDIO_DIR = ROOT / "assets" / "audio"
+NUMBERS_DIR = ROOT / "assets" / "numbers"
 SFX_DIR = ROOT / "assets" / "sfx"
 MANIFEST_PATH = AUDIO_DIR / ".manifest.json"
 
@@ -69,6 +71,14 @@ def collect_clips(data: dict) -> list[tuple[str, str]]:
             spoken_q = f"{spoken_q} এক: {opts[0]}, দুই: {opts[1]}, তিন: {opts[2]}।"
         items.append((f"q_{qid}", spoken_q))
         items.append((f"q_{qid}_reveal", tts_text(str(q["reveal"]).strip())))
+
+    if KNOWLEDGE_PATH.exists():
+        kb = yaml.safe_load(KNOWLEDGE_PATH.read_text(encoding="utf-8")) or {}
+        for entry in kb.get("entries", []):
+            eid = entry["id"]
+            items.append((f"kb_{eid}", tts_text(str(entry["answer"]).strip())))
+        for idx, fb in enumerate(kb.get("fallbacks", [])):
+            items.append((f"kb_fallback_{idx}", tts_text(str(fb).strip())))
     return items
 
 
@@ -79,7 +89,7 @@ async def _synth_edge(text: str, mp3_path: Path) -> None:
 
 def synthesize_clip(clip_id: str, text: str, out_wav: Path, manifest: dict, force: bool = False) -> None:
     h = clip_hash(text)
-    if not force and out_wav.exists() and out_wav.stat().st_size > 4000 and manifest.get(clip_id) == h:
+    if not force and out_wav.exists() and out_wav.stat().st_size > 1500 and manifest.get(clip_id) == h:
         print(f"  [SKIP] {out_wav.name} (unchanged)", flush=True)
         return
 
@@ -194,7 +204,17 @@ def main() -> None:
     wav_count = len(list(AUDIO_DIR.glob("*.wav")))
     print(f"TOTAL_VOICE_WAVS={wav_count} EXPECTED={expected}", flush=True)
     assert wav_count == expected, f"Expected {expected} WAV files, got {wav_count}"
-    print(f"ALL_{expected}_VOICE_AND_4_SFX_DONE", flush=True)
+
+    # Generate offline Bangla number/time stitch clips for skills.py
+    from skills import required_number_clips
+    NUMBERS_DIR.mkdir(parents=True, exist_ok=True)
+    num_clips = required_number_clips()
+    print(f"Generating {len(num_clips)} offline skill stitch clips in assets/numbers/...", flush=True)
+    for cid, txt in num_clips:
+        synthesize_clip(f"num_{cid}", tts_text(txt), NUMBERS_DIR / f"{cid}.wav", manifest, force=force)
+    num_count = len(list(NUMBERS_DIR.glob("*.wav")))
+    print(f"TOTAL_VOICE_WAVS={wav_count} TOTAL_NUMBER_WAVS={num_count}", flush=True)
+    print(f"ALL_{expected}_VOICE_{num_count}_NUMBERS_AND_4_SFX_DONE", flush=True)
 
 
 if __name__ == "__main__":

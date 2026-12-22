@@ -555,6 +555,47 @@ class AudioEngine:
             time.sleep(self.post_mute_sec)
             self.flush_and_reset()
 
+    def play_wav_sequence(
+        self,
+        wav_paths: list[Path],
+        on_amplitude: Optional[Callable[[float], None]] = None,
+        gap_sec: float = 0.04,
+    ) -> None:
+        """Play multiple short WAV clips (e.g. stitched Bangla numbers/time) as one seamless clip."""
+        parts: list[np.ndarray] = []
+        gap = np.zeros(int(self.out_sr * gap_sec), dtype=np.float32) if gap_sec > 0 else None
+        for idx, wp in enumerate(wav_paths):
+            if not wp.exists():
+                log.warning("Missing sequence clip: %s", wp)
+                continue
+            seg = self._load_wav(wp)
+            if seg.size:
+                if parts and gap is not None:
+                    parts.append(gap)
+                parts.append(seg)
+        if not parts:
+            return
+        samples = np.concatenate(parts)
+        with self._mute_lock:
+            self._playing = True
+        try:
+            if not self._ensure_mixer():
+                log.error("Audio playback skipped for sequence: no speaker available")
+                return
+            clip = _MixedClip(samples=samples, on_amplitude=on_amplitude)
+            self._clip_q.put(clip)
+            timeout = len(samples) / self.out_sr + 5.0
+            if not clip.done.wait(timeout=timeout):
+                log.error("Sequence clip did not finish within %.1fs", timeout)
+        finally:
+            if on_amplitude is not None:
+                on_amplitude(0.0)
+            with self._mute_lock:
+                self._playing = False
+                self._muted_until = time.monotonic() + self.post_mute_sec
+            time.sleep(self.post_mute_sec)
+            self.flush_and_reset()
+
     def _preprocess_chunk(self, chunk: np.ndarray) -> np.ndarray:
         if self.mic_sr == 48000 and self.asr_sr == 16000:
             x = resample_poly(chunk, 1, 3).astype(np.float32)

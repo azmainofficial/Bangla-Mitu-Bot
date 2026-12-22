@@ -154,6 +154,8 @@ DASHBOARD_HTML = """<!doctype html>
     <h2>Today's Stats &amp; Quick FAQ</h2>
     <div class="kv"><span class="muted">Visitors / Completed</span><strong id="v-stats">0 / 0</strong></div>
     <div class="kv"><span class="muted">KB Entries</span><strong id="v-kb">0</strong></div>
+    <div class="kv"><span class="muted">Auto-Learn Queue</span><strong id="v-lq">0 pending / 0 learned</strong></div>
+    <button class="primary" style="width:100%;margin-top:6px" onclick="ctrl('sync_learn')">Sync &amp; Learn Now (Gemini)</button>
     <h2 style="margin-top:12px">Add Bangla Q&amp;A (knowledge.yaml)</h2>
     <input id="fq-id" type="text" placeholder="Short ID (e.g. cj_booth_floor)">
     <input id="fq-q" type="text" placeholder="Question in Bangla">
@@ -221,6 +223,8 @@ async function poll(){
     $('v-up').textContent=`${Math.floor((h.uptime_sec||0)/60)}m / ${h.rounds_done||0}`;
     const st=d.stats||{};
     $('v-stats').textContent=`${st.visitors_today||0} / ${st.completed_today||0}`;
+    const lq=d.learning||{};
+    $('v-lq').textContent=`${lq.pending||0} pending / ${lq.learned||0} learned (${lq.status||'idle'})`;
     $('btn-pause').textContent=d.paused?'Resume':'Pause';
     $('btn-music').textContent=d.music_enabled?'Music: ON':'Music: OFF';
     if(!tuningLoaded && d.tuning){

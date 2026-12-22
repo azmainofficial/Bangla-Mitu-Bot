@@ -32,6 +32,7 @@ from fb import Framebuffer
 from intents import match_answer, match_yes_no
 from keypad import StaffKeypad
 from quiz_screen import QuizScreen
+from learner import MituAutoLearner
 from storage import MituStorage
 from vision import VisionTracker
 
@@ -819,6 +820,10 @@ class MituController:
             summary["chat_turns"] += 1
             return "chatted"
         if allow_fallback and reply.clip_id:
+            if self.storage is not None and hasattr(self.storage, "enqueue_unknown"):
+                q_id = self.storage.enqueue_unknown(text)
+                if q_id is not None:
+                    log.info("Queued unknown question #%d for Gemini sync: '%s'", q_id, text)
             self.state = "CHAT"
             self.set_eye("speaking")
             self.set_subtitle(reply.text, 5.0)
@@ -913,6 +918,7 @@ class MituRuntime:
         self._battle_scores: Optional[Tuple[int, int, int]] = None
         self._leaderboard_view: Optional[List[Tuple[str, int]]] = None
         self.storage = MituStorage()
+        self.learner = MituAutoLearner(storage=self.storage, brain=self.brain)
         log.info("Models loaded in %.1fs (parallel boot)", time.monotonic() - t_boot)
 
         self._ui_lock = threading.Lock()
@@ -1087,6 +1093,7 @@ class MituRuntime:
                 "silence_timeout_sec": round(float(self.controller.silence_sec), 1),
             },
             "stats": self.storage.get_today_summary(),
+            "learning": {**self.storage.get_queue_stats(), "status": self.learner.last_sync_status},
         }
 
     def _dashboard_control(self, action: str) -> Dict[str, Any]:
@@ -1127,6 +1134,9 @@ class MituRuntime:
         if action == "reset_leaderboard":
             self.storage.clear_today_leaderboard()
             return {"ok": True, "message": "Today's leaderboard cleared"}
+        if action == "sync_learn":
+            threading.Thread(target=self.learner.sync_now, kwargs={"max_items": 5}, daemon=True).start()
+            return {"ok": True, "message": "Syncing unknown queue with Gemini..."}
         return {"ok": False, "error": f"Unknown action: {action}"}
 
     def _dashboard_tuning(self, body: Dict[str, Any]) -> Dict[str, Any]:
@@ -1216,6 +1226,7 @@ class MituRuntime:
         self.vision.start()
         if self.dashboard is not None:
             self.dashboard.start()
+        self.learner.start()
         ui_thread = threading.Thread(target=self._render_loop, name="MituUI", daemon=True)
         ui_thread.start()
         sd_notify("READY=1")
@@ -1321,6 +1332,7 @@ class MituRuntime:
             self.audio.close()
             self.vision.stop()
             self.keypad.close()
+            self.learner.stop()
             self.storage.close()
             self.fb.close()
         return results

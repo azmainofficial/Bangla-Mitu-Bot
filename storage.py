@@ -60,6 +60,15 @@ class MituStorage:
                 );
                 CREATE INDEX IF NOT EXISTS idx_sessions_day ON sessions(day);
                 CREATE INDEX IF NOT EXISTS idx_lb_day_score ON leaderboard(day, score DESC);
+                CREATE TABLE IF NOT EXISTS unknown_queue (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ts TEXT NOT NULL,
+                    question TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT 'pending',
+                    learned_entry_id TEXT,
+                    error_msg TEXT
+                );
+                CREATE INDEX IF NOT EXISTS idx_unknown_status ON unknown_queue(status);
                 """
             )
 
@@ -162,6 +171,60 @@ class MituStorage:
             "hardest_question": hardest,
             "easiest_question": easiest,
             "leaderboard": self.get_today_leaderboard(limit=5, now=now),
+        }
+
+    def enqueue_unknown(self, question: str, now: Optional[datetime.datetime] = None) -> Optional[int]:
+        """Queue an unknown multi-word question for later online Gemini learning (deduplicated)."""
+        q = " ".join((question or "").split()).strip()
+        if len(q) < 6 or len(q.split()) < 2:
+            return None
+        ts, _ = self._today(now)
+        with self._lock, self._conn:
+            exists = self._conn.execute(
+                "SELECT id FROM unknown_queue WHERE question = ? AND status IN ('pending', 'learned') LIMIT 1",
+                (q,),
+            ).fetchone()
+            if exists:
+                return None
+            cur = self._conn.execute(
+                "INSERT INTO unknown_queue (ts, question, status) VALUES (?, ?, 'pending')",
+                (ts, q),
+            )
+            return int(cur.lastrowid)
+
+    def get_pending_unknowns(self, limit: int = 5) -> List[Tuple[int, str]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT id, question FROM unknown_queue WHERE status = 'pending' ORDER BY id ASC LIMIT ?",
+                (int(limit),),
+            ).fetchall()
+        return [(int(r[0]), str(r[1])) for r in rows]
+
+    def mark_unknown_learned(self, row_id: int, entry_id: str) -> None:
+        with self._lock, self._conn:
+            self._conn.execute(
+                "UPDATE unknown_queue SET status = 'learned', learned_entry_id = ?, error_msg = NULL WHERE id = ?",
+                (str(entry_id), int(row_id)),
+            )
+
+    def mark_unknown_failed(self, row_id: int, error_msg: str) -> None:
+        with self._lock, self._conn:
+            self._conn.execute(
+                "UPDATE unknown_queue SET error_msg = ? WHERE id = ?",
+                (str(error_msg)[:200], int(row_id)),
+            )
+
+    def get_queue_stats(self) -> Dict[str, Any]:
+        with self._lock:
+            p_cnt = int(self._conn.execute("SELECT COUNT(*) FROM unknown_queue WHERE status = 'pending'").fetchone()[0])
+            l_cnt = int(self._conn.execute("SELECT COUNT(*) FROM unknown_queue WHERE status = 'learned'").fetchone()[0])
+            recent = self._conn.execute(
+                "SELECT question, status, learned_entry_id FROM unknown_queue ORDER BY id DESC LIMIT 6"
+            ).fetchall()
+        return {
+            "pending": p_cnt,
+            "learned": l_cnt,
+            "recent": [{"question": r[0], "status": r[1], "entry_id": r[2]} for r in recent],
         }
 
     def close(self) -> None:

@@ -16,6 +16,7 @@ import datetime
 import hashlib
 import logging
 import re
+import threading
 import time
 import unicodedata
 from dataclasses import dataclass, field
@@ -136,6 +137,7 @@ class MituBrain:
         self.min_cosine = float(min_cosine)
         self.min_keyword = float(min_keyword)
         self.pure_semantic_threshold = float(pure_semantic_threshold)
+        self._reload_lock = threading.Lock()
 
         t0 = time.monotonic()
         raw_kb = self.kb_path.read_text(encoding="utf-8")
@@ -209,6 +211,69 @@ class MituBrain:
             len(self.entries),
             len(self._q_texts),
         )
+
+    def reload(self) -> int:
+        """Hot-reload knowledge.yaml and refresh cached embeddings in-place."""
+        with self._reload_lock:
+            raw_kb = self.kb_path.read_text(encoding="utf-8")
+            new_sha = hashlib.sha256(raw_kb.encode("utf-8")).hexdigest()
+            if new_sha == self._kb_sha:
+                return len(self.entries)
+            data = yaml.safe_load(raw_kb) or {}
+            entries = list(data.get("entries", []))
+            by_id = {e["id"]: e for e in entries}
+            by_cat: Dict[str, List[Dict[str, Any]]] = {}
+            for e in entries:
+                by_cat.setdefault(str(e.get("category", "general")), []).append(e)
+
+            e_kws: List[List[str]] = []
+            e_toks: List[List[str]] = []
+            q_texts: List[str] = []
+            q_eidx: List[int] = []
+            for idx, entry in enumerate(entries):
+                kws = [normalize_bn(k) for k in entry.get("keywords", []) if normalize_bn(k)]
+                e_kws.append(kws)
+                toks: List[str] = []
+                for q in entry.get("questions", []):
+                    qn = normalize_bn(q)
+                    if qn:
+                        q_texts.append(qn)
+                        q_eidx.append(idx)
+                        toks.extend(content_tokens(qn))
+                for k in kws:
+                    toks.extend(content_tokens(k))
+                e_toks.append(sorted(set(toks)))
+
+            df: Dict[str, int] = {}
+            n_entries = max(1, len(e_toks))
+            for et in e_toks:
+                for t in set(et):
+                    df[t] = df.get(t, 0) + 1
+            idf = {t: float(np.log((n_entries + 1.0) / (cnt + 1.0)) + 1.0) for t, cnt in df.items()}
+            def_idf = float(np.log(n_entries + 1.0) + 1.0)
+
+            self._kb_sha = new_sha
+            self._q_texts = q_texts
+            raw_vecs = self._load_or_build_index()
+            mean_vec = raw_vecs.mean(axis=0).astype(np.float32)
+            centered = raw_vecs - mean_vec[None, :]
+            norms = np.linalg.norm(centered, axis=1, keepdims=True)
+            q_vecs = (centered / np.clip(norms, 1e-12, None)).astype(np.float32)
+
+            self.entries = entries
+            self.entries_by_id = by_id
+            self.entries_by_cat = by_cat
+            self._entry_keywords = e_kws
+            self._entry_tokens = e_toks
+            self._idf = idf
+            self._default_idf = def_idf
+            self._raw_vecs = raw_vecs
+            self._mean_vec = mean_vec
+            self._q_vecs = q_vecs
+            self._q_entry_idx = q_eidx
+            self._q_entry_idx_arr = np.array(q_eidx, dtype=np.int32)
+            log.info("MituBrain hot-reloaded (%d entries, %d phrasings)", len(entries), len(q_texts))
+            return len(entries)
 
     def embed_raw(self, text: str) -> np.ndarray:
         enc = self._tok.encode(normalize_bn(text))

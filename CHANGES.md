@@ -224,3 +224,11 @@ Filesystem      Size  Used Avail Use% Mounted on
   3. Fixed `"তুমি কীভাবে কাজ করো"` routing in `knowledge.yaml` (`identity_hardware` instead of `identity_offline`).
   4. Reduced `audio.post_playback_mute_ms` (`450 -> 250`) and `music.fade_ms` (`300 -> 150`) in `config.yaml` to halve the dead gap before listening.
 - Added `test_real_asr_phonetic_and_ok_continuation` regression test (54/54 tests passing) and restarted `piku.service`.
+
+## 2026-12-22 — Self-Learning Unknown Question Queue + Online Gemini Auto-Sync (`learner.py`)
+- Added `unknown_queue` SQLite table and helpers (`enqueue_unknown`, `get_pending_unknowns`, `mark_unknown_learned`, `mark_unknown_failed`, `get_queue_stats`) to `storage.py`.
+- Added thread-safe `MituBrain.reload()` in `brain.py` for hot-reloading newly learned Q&As without restarting the service.
+- Created `learner.py` (`MituAutoLearner`): queues unknown multi-word Bangla questions offline, syncs via Gemini REST API when online (key stored outside git in `/etc/mitu-api.env`, `chmod 640`), synthesizes `bn-IN-TanishaaNeural` WAVs, updates `knowledge.yaml`, and hot-reloads `MituBrain`.
+- Added `'উইজ'`/`'উইস'`/`'খিলি'` phonetic fixes in `skills.py` so glued `'উইজখিলি'` reliably triggers Solo Quiz.
+- Wired auto-queueing, background sync, and Staff Dashboard `Auto-Learn Queue` + `Sync & Learn Now (Gemini)` button into `main.py` and `dashboard.py`.
+- Added `tests/test_learner.py` (57/57 unit & integration tests passing).

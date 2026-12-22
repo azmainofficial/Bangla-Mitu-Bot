@@ -238,3 +238,9 @@ Filesystem      Size  Used Avail Use% Mounted on
 - Runs automatically every 15 minutes when online & idle (safe daily cap: 24/day) and via CLI (`venv/bin/python trainer.py --count 3`).
 - Wired into `main.py` and Staff Web Dashboard (`:8080`) with `Gemini Trainer` counter, `Train Now` button, and `Auto: ON/OFF` toggle.
 - Added `tests/test_trainer.py` (58/58 unit & integration tests passing).
+
+## 2026-12-22 — Creative IT Institute, Creative Juniors & WRO Knowledge + 3D Sculpted Sclera UI
+- Added 22 detailed Bangla entries to `knowledge.yaml` (now **207 entries, 521 indexed phrasings**) covering Creative IT Institute (`creativeitinstitute.com`: history, founder, 37+ courses, 5 campuses, awards, scholarships), Creative Juniors (`creativejuniors.com`: Code Explorers, Robo Kids, Robotics & IoT Innovators, Young Developers with AI, Game Studio & App Inventors), and World Robot Olympiad (`WRO` / `WRO Bangladesh` / BdOSN, RoboMission, Future Innovators, Future Engineers, RoboSports).
+- Added phonetic pronunciation rules (`ডব্লিউ আর ও`, `বি ডি ও এস এন`, `সি সি এন এ`, `ইউ আই ইউ এক্স`, `ভি এফ এক্স`, `এন এল পি`) and synthesized all 360 voice WAVs (`ALL_360_VOICE_121_NUMBERS_AND_4_SFX_DONE`).
+- Upgraded `face.py` to **3D sculpted sclera eyes** (shaded spherical white sclera, multi-ring parallax purple iris, glossy pupil, dual animated specular catchlights, 3D breathing float, 3D shadowed eyebrows/waveform/pill) and `quiz_screen.py` with 3D beveled cards, extruded polygon shadows, and 3D countdown/star depth.
+- Verified sustained > 30 FPS on real `/dev/fb0` and **58/58** tests passing.

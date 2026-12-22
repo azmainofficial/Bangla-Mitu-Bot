@@ -132,6 +132,8 @@ class QuizScreen:
             ang = math.radians(-90 + i * 36)
             rr = r if i % 2 == 0 else r * 0.45
             pts.append((cx + rr * math.cos(ang), cy + rr * math.sin(ang)))
+        s_pts = [(px + 3, py + 4) for px, py in pts]
+        d.polygon(s_pts, fill=(216, 210, 232))
         d.polygon(pts, fill=fill, outline=outline, width=2)
         if shine:
             d.ellipse([cx - 5, cy - 10, cx - 1, cy - 6], fill=(255, 245, 170))
@@ -169,6 +171,8 @@ class QuizScreen:
         else:
             col = CYAN
 
+        # 3D drop shadow under countdown dial
+        d.ellipse([cx - r + 2, cy - r + 3, cx + r + 2, cy + r + 3], fill=(214, 206, 235))
         # Background track circle
         d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(246, 242, 255), outline=(222, 214, 240), width=5)
 
@@ -217,6 +221,8 @@ class QuizScreen:
             sides = int(draw_spec.get("sides", 3))
             r = min(x1 - x0, y1 - y0) * 0.34
             pts = self._polygon_points(cx, cy + 4, r, sides)
+            shadow_pts = [(px + 5, py + 7) for px, py in pts]
+            d.polygon(shadow_pts, fill=(198, 186, 228))
             d.polygon(pts, fill=(224, 210, 252), outline=CYAN, width=4)
             lbl = draw_spec.get("label")
             if lbl:
@@ -339,6 +345,12 @@ class QuizScreen:
                 elif chosen_idx == idx and idx != correct_idx:
                     bg, border = RED_BG, RED_BORDER
 
+            # 3D extruded card drop shadow
+            d.rounded_rectangle(
+                [card_x0 + squash + 3, cy0 + squash + 4, card_x1 - squash + 3, cy1 - squash + 4],
+                radius=12,
+                fill=(218, 212, 236),
+            )
             d.rounded_rectangle(
                 [card_x0 + squash, cy0 + squash, card_x1 - squash, cy1 - squash],
                 radius=12,
@@ -346,6 +358,9 @@ class QuizScreen:
                 outline=border,
                 width=3,
             )
+            # Subtle top specular highlight strip for 3D glass bevel
+            if not (reveal and (idx == correct_idx or chosen_idx == idx)):
+                d.line([(card_x0 + squash + 12, cy0 + squash + 3), (card_x1 - squash - 12, cy0 + squash + 3)], fill=WHITE, width=2)
             bx0 = card_x0 + 10 + squash
             by0 = cy0 + 8 + squash
             is_colored = reveal and (idx == correct_idx or chosen_idx == idx)

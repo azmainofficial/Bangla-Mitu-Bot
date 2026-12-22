@@ -73,6 +73,8 @@ class AudioEngine:
 
         self.speaker_card = acfg.get("speaker_card", "Headphones")
         self.out_sr = int(acfg.get("playback_sample_rate", 22050))
+        self.voice_gain = float(acfg.get("voice_gain", 1.0))
+        self._spk_hp_sos = butter(2, 150.0 / (self.out_sr / 2.0), btype="high", output="sos")
         self.output_idx: Optional[int] = None
         self.mic_idx: Optional[int] = None
         self.mic_sr = 48000
@@ -525,6 +527,11 @@ class AudioEngine:
             from math import gcd
             g = gcd(self.out_sr, sr)
             samples = resample_poly(samples, self.out_sr // g, sr // g).astype(np.float32)
+        if self.voice_gain != 1.0:
+            # Cut inaudible <150 Hz sub-bass that causes USB speaker 5V current spikes
+            samples = sosfilt(self._spk_hp_sos, samples).astype(np.float32)
+            samples = np.tanh(samples * self.voice_gain * 0.85) / float(np.tanh(0.85))
+            samples = np.clip(samples, -0.92, 0.92)
         samples = np.ascontiguousarray(samples, dtype=np.float32)
 
         clip = _MixedClip(samples, on_amplitude, label=str(wav_path))

@@ -157,3 +157,8 @@ Filesystem      Size  Used Avail Use% Mounted on
 
 - Added configurable left bezel padding (`display.padding_left: 19` in `config.yaml`, applied in `fb.py` and `main.py`) so all screens fit cleanly inside the physical case cutout without right-edge clipping.
 - Updated cartoon eye palette in `face.py` from cyan to vivid purple (`(148, 62, 232)` with `(98, 32, 168)` outline, lavender star-eye backdrop, and pulsing purple listening ring); verified 27/27 unit tests pass.
+
+## 2026-12-14 — USB-Safe Speaker Volume Boost
+
+- Added 2nd-order 150 Hz high-pass filter on speaker output in `audio.py` to cut sub-bass USB current spikes and tuned `audio.voice_gain: 1.35`, `post_playback_mute_ms: 450`, and ALSA `Headphones` `PCM` to `94%` (`-2.38 dB`, persisted via `alsactl store`).
+- Verified 27/27 tests pass and zero USB disconnects across live multi-clip quiz rounds.

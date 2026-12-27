@@ -205,6 +205,7 @@ DASHBOARD_HTML = """<!doctype html>
             <button onclick="ctrl('promo_now')">Promo Now</button>
             <button id="btn-promo" onclick="ctrl('toggle_promo')">Promo: OFF</button>
             <button id="btn-wave" onclick="ctrl('toggle_wave')">Wave: ON</button>
+            <button class="primary" style="grid-column:span 3;background:linear-gradient(135deg,#943ee8,#ec7218);border-color:#ffb347" onclick="ctrl('cit_19_speech')">🎉 CIT 19th Anniversary Speech (১৯ বছর পূর্তি)</button>
             <button class="danger" style="grid-column:span 3" onclick="confirmPoweroff(this)">⏻ Safe Power Off Pi</button>
           </div>
           <h2 style="margin-top:14px">Staff Quiz Backup Keypad</h2>

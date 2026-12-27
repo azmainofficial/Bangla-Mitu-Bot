@@ -55,6 +55,17 @@ class MituMiniGames:
         self.show_score(None)
         self.set_eye("idle")
 
+    def play_cit_19_speech(self) -> str:
+        """Play the Creative IT Institute 19th Anniversary celebration speech."""
+        self.play_sfx("correct")
+        self.set_eye("excited")
+        self.set_subtitle("ক্রিয়েটিভ আইটির ১৯ বছর পূর্তির শুভেচ্ছা!", 14.0)
+        self.play_clip("mg_cit_19_speech")
+        self.set_eye("love")
+        self.sleep(1.5)
+        self.set_eye("idle")
+        return "mg_cit_19_speech"
+
     def play_promo(self) -> str:
         """Play one rotating Creative Juniors booth announcement."""
         keys = [k for k in self.data.get("lines", {}) if k.startswith("mg_promo_")]

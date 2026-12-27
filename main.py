@@ -962,6 +962,7 @@ class MituRuntime:
         self._promo_interval_sec = float(self.cfg.get("booth", {}).get("promo_interval_sec", 600.0))
         self._force_promo = False
         self._force_cit19 = False
+        self._force_cit19_short = False
         self._force_attract = False
         self._attract_count = 0
         self._battle_scores: Optional[Tuple[int, int, int]] = None
@@ -1245,6 +1246,9 @@ class MituRuntime:
             self._paused = False
             self.keypad.push("story", None)
             return {"ok": True, "message": "Starting Interactive Story Mode"}
+        if action == "cit_19_short":
+            self._force_cit19_short = True
+            return {"ok": True, "message": "Playing Short CIT 19th Anniversary Wish!"}
         if action == "cit_19_speech":
             self._force_cit19 = True
             return {"ok": True, "message": "Playing Creative IT 19th Anniversary Speech!"}
@@ -1438,6 +1442,12 @@ class MituRuntime:
                     time.sleep(0.15)
                     continue
                 if not force_start:
+                    if self._force_cit19_short:
+                        self._force_cit19_short = False
+                        log.info("Playing Short Creative IT 19th Anniversary Wish...")
+                        self.minigames.play_cit_19_short()
+                        next_attract = time.monotonic() + self.controller.next_attract_delay()
+                        continue
                     if self._force_cit19:
                         self._force_cit19 = False
                         log.info("Playing Creative IT 19th Anniversary Celebration Speech...")

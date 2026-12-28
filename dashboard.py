@@ -205,6 +205,7 @@ DASHBOARD_HTML = """<!doctype html>
             <button onclick="ctrl('promo_now')">Promo Now</button>
             <button id="btn-promo" onclick="ctrl('toggle_promo')">Promo: OFF</button>
             <button id="btn-wave" onclick="ctrl('toggle_wave')">Wave: ON</button>
+            <button id="btn-video-mode" style="grid-column:span 3;background:#2e2254;border-color:#8b5cf6" onclick="ctrl('toggle_pause')">🎬 Pause Auto-Speak (Video Mode: OFF)</button>
             <button class="primary" style="grid-column:span 3;background:linear-gradient(135deg,#943ee8,#ec7218);border-color:#ffb347" onclick="ctrl('cit_19_speech')">🎉 CIT 19th Anniversary Speech (১৯ বছর পূর্তি)</button>
             <button class="primary" style="grid-column:span 3;background:linear-gradient(135deg,#00b8cc,#943ee8);border-color:#7dd3fc" onclick="ctrl('cit_19_short')">🎂 CIT 19th Short Wish (ছোট শুভেচ্ছা)</button>
             <button class="danger" style="grid-column:span 3" onclick="confirmPoweroff(this)">⏻ Safe Power Off Pi</button>
@@ -426,7 +427,7 @@ async function poll(){
     const r=await fetch('/api/status');
     const d=await r.json();
     $('live-dot').className='brand-dot '+(d.paused?'paused':'');
-    $('p-state').textContent=d.paused?'PAUSED':(d.state||'IDLE');
+    $('p-state').textContent=d.paused?'MANUAL / VIDEO MODE':(d.state||'IDLE');
     $('p-eye').textContent='eye: '+(d.eye_state||'idle');
     const hw=d.hardware||{};
     $('p-hw').innerHTML=`<span class="pill ${hw.camera_ok?'ok':'err'}">CAM</span> <span class="pill ${hw.mic_ok?'ok':'err'}">MIC</span> <span class="pill ${hw.speaker_ok?'ok':'err'}">SPK</span>`;
@@ -451,7 +452,13 @@ async function poll(){
     $('v-heard').textContent=d.last_transcript||'—';
     $('btn-m-chat').className='sm '+(d.mode!=='quiz_first'?'primary':'');
     $('btn-m-quiz').className='sm '+(d.mode==='quiz_first'?'primary':'');
-    $('btn-pause').textContent=d.paused?'Resume':'Pause';
+    $('btn-pause').textContent=d.paused?'Resume Auto':'Pause Auto';
+    const vm=$('btn-video-mode');
+    if(vm){
+      vm.textContent=d.paused?'🎬 Auto-Speak PAUSED — Manual Video Mode ON (Tap to Resume)':'🎬 Pause Auto-Speak (Video Mode: OFF)';
+      vm.style.background=d.paused?'#b45309':'#2e2254';
+      vm.style.borderColor=d.paused?'#fbbf24':'#8b5cf6';
+    }
     $('btn-music').textContent=d.music_enabled?'Music: ON':'Music: OFF';
     const bth=d.booth||{};
     if($('btn-promo'))$('btn-promo').textContent=bth.promo_enabled?'Promo: ON':'Promo: OFF';

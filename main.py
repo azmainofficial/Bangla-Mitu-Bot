@@ -1213,7 +1213,7 @@ class MituRuntime:
             return {"ok": True, "message": f"Action '{action}' sent"}
         if action == "toggle_pause":
             self._paused = not self._paused
-            return {"ok": True, "message": "Paused" if self._paused else "Resumed"}
+            return {"ok": True, "message": "Auto-Speak PAUSED (Manual/Video Mode ON)" if self._paused else "Auto-Speak RESUMED (Normal Mode)"}
         if action == "toggle_music":
             self.audio.music_runtime_enabled = not self.audio.music_runtime_enabled
             return {"ok": True, "message": "Music ON" if self.audio.music_runtime_enabled else "Music OFF"}
@@ -1438,30 +1438,47 @@ class MituRuntime:
                 force_riddle = kp is not None and kp[0] == "riddle"
                 force_story = kp is not None and kp[0] == "story"
                 force_start = force_battle or force_solo or force_chat or force_math or force_riddle or force_story or (kp is not None and kp[0] in ("yes", "answer"))
+                # Manual dashboard speech/promo triggers ALWAYS run on staff cue (even in Video/Manual-Only Mode)
+                if self._force_cit19_short:
+                    self._force_cit19_short = False
+                    log.info("Playing Short Creative IT 19th Anniversary Wish...")
+                    self.minigames.play_cit_19_short()
+                    next_attract = time.monotonic() + self.controller.next_attract_delay()
+                    continue
+                if self._force_cit19:
+                    self._force_cit19 = False
+                    log.info("Playing Creative IT 19th Anniversary Celebration Speech...")
+                    self.minigames.play_cit_19_speech()
+                    next_attract = time.monotonic() + self.controller.next_attract_delay()
+                    continue
+                if self._force_promo:
+                    self._force_promo = False
+                    log.info("Playing Creative Juniors Booth Promo (manual trigger)...")
+                    self.minigames.play_promo()
+                    next_promo = time.monotonic() + self._promo_interval_sec
+                    next_attract = time.monotonic() + self.controller.next_attract_delay()
+                    continue
+                if self._force_attract:
+                    self._force_attract = False
+                    log.info("Playing Attract (manual trigger)...")
+                    self.controller.idle_attract()
+                    next_attract = time.monotonic() + self.controller.next_attract_delay()
+                    continue
+
                 if self._paused and not force_start:
+                    # Drain stale wave/face triggers while auto-speak is paused for filming
+                    self.vision.consume_wave()
+                    self.vision.reset_near()
                     time.sleep(0.15)
                     continue
                 if not force_start:
-                    if self._force_cit19_short:
-                        self._force_cit19_short = False
-                        log.info("Playing Short Creative IT 19th Anniversary Wish...")
-                        self.minigames.play_cit_19_short()
-                        next_attract = time.monotonic() + self.controller.next_attract_delay()
-                        continue
-                    if self._force_cit19:
-                        self._force_cit19 = False
-                        log.info("Playing Creative IT 19th Anniversary Celebration Speech...")
-                        self.minigames.play_cit_19_speech()
-                        next_attract = time.monotonic() + self.controller.next_attract_delay()
-                        continue
-                    if self._force_promo or (self._promo_enabled and now >= next_promo and not self.vision.has_face_recently(max_age=2.0)):
-                        self._force_promo = False
+                    if self._promo_enabled and now >= next_promo and not self.vision.has_face_recently(max_age=2.0):
                         log.info("Playing Creative Juniors Booth Promo broadcast...")
                         self.minigames.play_promo()
                         next_promo = time.monotonic() + self._promo_interval_sec
                         next_attract = time.monotonic() + self.controller.next_attract_delay()
                         continue
-                    if self._force_attract or (now >= next_attract and not self.vision.has_face_recently(max_age=2.0)):
+                    if now >= next_attract and not self.vision.has_face_recently(max_age=2.0):
                         self._force_attract = False
                         self._attract_count += 1
                         show_lb = (self._attract_count % 2 == 0)

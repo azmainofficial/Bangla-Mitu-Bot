@@ -59,7 +59,7 @@ class MituMiniGames:
         """Play the Creative IT Institute 19th Anniversary celebration speech."""
         self.play_sfx("correct")
         self.set_eye("excited")
-        self.set_subtitle("ক্রিয়েটিভ আইটির ১৯ বছর পূর্তির শুভেচ্ছা!", 14.0)
+        self.set_subtitle("ক্রিয়েটিভ আইটির ১৮ বছর পূর্তির শুভেচ্ছা!", 14.0)
         self.play_clip("mg_cit_19_speech")
         self.set_eye("love")
         self.sleep(1.5)

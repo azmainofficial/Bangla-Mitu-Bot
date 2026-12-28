@@ -206,7 +206,7 @@ DASHBOARD_HTML = """<!doctype html>
             <button id="btn-promo" onclick="ctrl('toggle_promo')">Promo: OFF</button>
             <button id="btn-wave" onclick="ctrl('toggle_wave')">Wave: ON</button>
             <button id="btn-video-mode" style="grid-column:span 3;background:#2e2254;border-color:#8b5cf6" onclick="ctrl('toggle_pause')">🎬 Pause Auto-Speak (Video Mode: OFF)</button>
-            <button class="primary" style="grid-column:span 3;background:linear-gradient(135deg,#943ee8,#ec7218);border-color:#ffb347" onclick="ctrl('cit_19_speech')">🎉 CIT 19th Anniversary Speech (১৯ বছর পূর্তি)</button>
+            <button class="primary" style="grid-column:span 3;background:linear-gradient(135deg,#943ee8,#ec7218);border-color:#ffb347" onclick="ctrl('cit_19_speech')">🎉 CIT 18th Anniversary Speech (১৮ বছর পূর্তি)</button>
             <button class="primary" style="grid-column:span 3;background:linear-gradient(135deg,#00b8cc,#943ee8);border-color:#7dd3fc" onclick="ctrl('cit_19_short')">🎂 CIT 19th Short Wish (ছোট শুভেচ্ছা)</button>
             <button class="danger" style="grid-column:span 3" onclick="confirmPoweroff(this)">⏻ Safe Power Off Pi</button>
           </div>
